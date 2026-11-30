@@ -156,6 +156,14 @@
   .vacbar{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:10px 0 0;padding:9px 12px;border:none;border-radius:14px;
     background:color-mix(in srgb,var(--vac,#1F56B3) 13%,#fff);color:color-mix(in srgb,var(--vac,#1F56B3) 85%,#000);font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;}
   .vacbar svg{width:17px;height:17px;flex:none;}
+  .histseg{display:flex;gap:6px;margin:0 0 12px;}
+  .histseg button{flex:1;font:inherit;font-size:14.5px;font-weight:600;min-height:40px;border-radius:12px;cursor:pointer;
+    border:1.5px solid var(--line);background:var(--surface);color:var(--soft);}
+  .histseg button.cur{background:var(--ink);border-color:var(--ink);color:#fff;}
+  #set-top .mu{display:flex;gap:8px;align-items:stretch;}
+  #set-top .mu .btn{flex:1;}
+  #set-top .mu .drop{flex:none;width:46px;padding:0;display:grid;place-items:center;color:var(--faint);}
+  #set-top .mu .drop svg{width:18px;height:18px;}
   .noterow{padding:10px 0;border-top:1px solid var(--hair);font-size:15.5px;line-height:1.4;}
   .noterow:first-child{border-top:none;}
   .noterow .when{display:block;font-size:12.5px;color:var(--faint);margin-bottom:2px;}
@@ -772,7 +780,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 36 · 29 Nov 2026</p>
+  <p class="buildstamp">Build 37 · 29 Nov 2026</p>
 </div>
 
 <script>
@@ -781,7 +789,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=36, BUILD_KEY='shop-build-n';
+const BUILD_N=37, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -942,6 +950,11 @@ let aisleNo={}, guessCache={};
        make everything look overdue
    Turning it off sends anything still on the trip's list back to its usual
    store, and hides the trip's store until the next time.               */
+/* what was bought on each trip's store, kept apart from the history at home:
+   {storeId: {item: [times]}} — a reference for the next trip there */
+let tripBought={};
+function markTrip(sid,name){ const t=(tripBought[sid]=tripBought[sid]||{}), k=norm(name); (t[k]=t[k]||[]).push(Date.now()); if(t[k].length>24) t[k]=t[k].slice(-24); }
+function unmarkTrip(sid,name){ const t=tripBought[sid], k=norm(name); if(t&&t[k]){ t[k].pop(); if(!t[k].length) delete t[k]; } }
 let vacation={};   // {on, sid, since, spans:[[from,to],…], folded:[store ids folded on the way out]}
 const awayId=()=>vacation&&vacation.on&&stores.some(s=>s.id===vacation.sid)?vacation.sid:null;
 const isAway=sid=>!!sid&&stores.some(s=>s.id===sid&&s.vacation);
@@ -1675,7 +1688,7 @@ function logText(){
    newer version of each piece wins, an addition on either side is kept, and a
    deletion only beats an item that hasn't been touched since. */
 const GONE_TTL=45*24*3600*1000;          // how long a deletion marker is remembered
-const LWW_FIELDS=['bought','order','hist','keepUrl','shut','route','compact','focus','brain','heads','held','vacation'];
+const LWW_FIELDS=['bought','order','hist','keepUrl','shut','route','compact','focus','brain','heads','held','vacation','tripBought'];
 const ADD_ONLY=['learned','aliases','aisleNo'];    // nothing is ever removed from these
 const FIELDS=LWW_FIELDS.concat(ADD_ONLY,['stores']);
 
@@ -1789,7 +1802,7 @@ function mergeSnaps(L,R){
    new feature can't forget to do it. */
 const FIELD={stores:()=>stores,learned:()=>learned,aliases:()=>aliases,bought:()=>bought,order:()=>order,
   hist:()=>hist,keepUrl:()=>keepUrl,shut:()=>shut,route:()=>route,compact:()=>compact,focus:()=>focus,
-  brain:()=>brain,heads:()=>heads,held:()=>held,aisleNo:()=>aisleNo,vacation:()=>vacation};
+  brain:()=>brain,heads:()=>heads,held:()=>held,aisleNo:()=>aisleNo,vacation:()=>vacation,tripBought:()=>tripBought};
 function reshadow(){
   shadow={}; items.forEach(i=>{shadow[i.id]=sig(i);});
   shadowF={}; FIELDS.forEach(f=>{shadowF[f]=canon(FIELD[f]());});
@@ -2000,7 +2013,7 @@ function cloudPush(){
 }
 
 let rev=0;
-function snap(){ return {vacation,aisleNo,items,stores,learned,aliases,bought,order,hist,keepUrl,shut,route,compact,seq,sseq,patches,focus,brain,heads,held,gone,fu,unsyncedFrom,rev}; }
+function snap(){ return {tripBought,vacation,aisleNo,items,stores,learned,aliases,bought,order,hist,keepUrl,shut,route,compact,seq,sseq,patches,focus,brain,heads,held,gone,fu,unsyncedFrom,rev}; }
 function applyState(d){
   if(!d||!d.items) return false;
   items=d.items; stores=d.stores||stores; learned=d.learned||{}; aliases=d.aliases||{};
@@ -2010,7 +2023,7 @@ function applyState(d){
   patches=d.patches||{}; focus=d.focus||null; rev=d.rev||0;
   unsyncedFrom=d.unsyncedFrom||0;
   heads=d.heads||{}; held=Array.isArray(d.held)?d.held:[]; gone=d.gone||{}; fu=d.fu||{};
-  aisleNo=d.aisleNo||{}; guessCache={}; vacation=d.vacation||{};
+  aisleNo=d.aisleNo||{}; guessCache={}; vacation=d.vacation||{}; tripBought=d.tripBought||{};
   brain=Object.assign({pairs:{},no:{},trail:[],trailT:0,trips:0},d.brain||{});
   route=(d.route||ALL).filter(c=>typeof c==='string'&&c.trim()).map(c=>OLD[c]||c);
   route=route.filter((c,i)=>route.indexOf(c)===i);
@@ -2301,8 +2314,9 @@ const daysSince=name=>{
 function flip(id,row,inCart,sid){
   const go=()=>{const it=items.find(x=>x.id===id); it.done=!it.done; it.fresh=false;
     const onTrip=isAway(focusOn()||sid||(it.stores.length===1?it.stores[0]:null))||(!sid&&it.stores.every(isAway));
-    if(it.done){ if(onTrip) it.trip=1; else markBought(it.name); noteTick(it,sid); }
-    else { if(it.trip) delete it.trip; else unmarkBought(it.name); noteUntick(it); }
+    const tsid=(focusOn()&&isAway(focusOn()))?focusOn():(isAway(sid)?sid:it.stores.find(isAway));
+    if(it.done){ if(onTrip){ it.trip=tsid; markTrip(tsid,it.name); } else markBought(it.name); noteTick(it,sid); }
+    else { if(it.trip){ unmarkTrip(it.trip,it.name); delete it.trip; } else unmarkBought(it.name); noteUntick(it); }
     log(it.done?'check':'uncheck',it.name+' ('+it.cat+')'); draw(); save();
     if(it.done&&!tips.bin){ tips.bin=1; STORE.set('shop-tips-1',JSON.stringify(tips));
       flash('In the cart. If something shouldn\u2019t count as bought, the bin beside it there removes it instead.'); }};
@@ -2965,11 +2979,25 @@ function moveAisle(sid,cat,dir){
 /* What he buys, how many times, how often, and when last. One line each, most
    bought first. It is a place to look something up, so it lives behind a
    button in Settings rather than in the row of lists. */
+let histOf='home';      // 'home', or the id of a trip's store
 function drawHistory(host){
   const top=document.createElement('div'); top.className='histtop';
   top.innerHTML='<h2>Buying history</h2><button class="btn" id="hist-back">Back to the list</button>';
   host.appendChild(top);
   top.querySelector('#hist-back').addEventListener('click',()=>goTab('grocery'));
+  /* trips get their own page: what was bought there, for packing a list next time */
+  const trips=stores.filter(x=>tripBought[x.id]&&Object.keys(tripBought[x.id]).length);
+  if(histOf!=='home'&&!trips.some(x=>x.id===histOf)) histOf='home';
+  if(trips.length){
+    const seg=document.createElement('div'); seg.className='seg histseg';
+    [['home','At home']].concat(trips.map(x=>[x.id,x.name])).forEach(([id,label])=>{
+      const b=document.createElement('button'); b.textContent=label; b.className=histOf===id?'cur':'';
+      b.addEventListener('click',()=>{ histOf=id; log('view','buying history: '+label); draw(); });
+      seg.appendChild(b);
+    });
+    host.appendChild(seg);
+  }
+  if(histOf!=='home') return drawTripHistory(host,histOf);
   const names=Object.keys(bought);
   if(!names.length){
     const p=document.createElement('p'); p.className='hint'; p.style.marginTop='16px';
@@ -2998,6 +3026,35 @@ function drawHistory(host){
   host.appendChild(box);
   const f=document.createElement('p'); f.className='hint'; f.style.margin='12px 4px 0';
   f.textContent='Tap a line to put that item back on the list. “How often” appears once something has been bought on two different days.';
+  host.appendChild(f);
+}
+
+/* what was bought on trips to one place: how many times, on how many trips, and when last */
+function drawTripHistory(host,sid){
+  const st=store(sid), t=tripBought[sid]||{}, spans=(vacation.spans||[]).concat(vacation.on&&vacation.sid===sid?[[vacation.since,Date.now()]]:[]);
+  const tripOf=ts=>{ const i=spans.findIndex(([a,b])=>ts>=a&&ts<=b+86400000); return i<0?'x'+new Date(ts).toDateString():i; };
+  const rows=Object.keys(t).map(k=>({k:k,n:t[k].length,trips:new Set(t[k].map(tripOf)).size,last:t[k][t[k].length-1]}))
+    .sort((a,b)=>b.trips-a.trips||b.n-a.n);
+  const box=document.createElement('div'); box.className='flat hist';
+  box.innerHTML='<div class="histhead"><span class="hn">Bought in '+esc(st.name)+'</span><span class="hc">Times</span><span class="hc wide">Trips</span><span class="hc wide">Last</span></div>';
+  rows.forEach(r=>{
+    const nm=cap(r.k), live=items.some(i=>!i.done&&norm(i.name)===r.k);
+    const d=document.createElement('button'); d.className='histrow';
+    d.innerHTML='<span class="hn">'+esc(nm)+(live?'<em>on the list</em>':'')+'</span><span class="hc"><b>'+r.n+'</b>×</span>'+
+      '<span class="hc wide">'+r.trips+(r.trips===1?' trip':' trips')+'</span><span class="hc wide">'+new Date(r.last).toLocaleDateString([], new Date(r.last).getFullYear()===new Date().getFullYear()?{day:'numeric',month:'short'}:{month:'short',year:'numeric'})+'</span>';
+    d.setAttribute('aria-label',nm+': bought '+r.n+' times on '+r.trips+' trip'+(r.trips===1?'':'s')+(live?'. Already on the list':'. Tap to add'));
+    d.addEventListener('click',()=>{
+      if(live){ flash(nm+' is already on the list.'); return; }
+      addItem(nm,true); const it=items[items.length-1];
+      if(!awayId()){ /* not away: it's for the trip, so it waits in Parked */ it.home=listOf(it); it.list='parked'; }
+      log('history-add',r.k+' (from the '+st.name+' history)'+(awayId()?'':' → Parked')); draw(); save();
+      flash(awayId()?'Added '+nm+' to the list.':'Parked '+nm+' for the next trip.');
+    });
+    box.appendChild(d);
+  });
+  host.appendChild(box);
+  const f=document.createElement('p'); f.className='hint'; f.style.margin='12px 4px 0';
+  f.textContent='Everything ticked off while in '+st.name+'. Tap a line to add it: on a trip it goes on the list; at home it is parked, ready for the next one.';
   host.appendChild(f);
 }
 
@@ -3329,9 +3386,14 @@ $('sheet-set').addEventListener('click',e=>{
   const b=e.target.closest('button.btn,a.btn'); if(!b||!b.id||b.closest('#set-top')||/^(gh-save|keep-save|aisle-add)$/.test(b.id)) return;
   setUse[b.id]=(setUse[b.id]||0)+1; try{ localStorage.setItem(USE_KEY,JSON.stringify(setUse)); }catch(_){}
 },true);
+/* sent back down by hand: it comes up again only after five more presses */
+const DROP_KEY='shop-setdrop-1';
+let setDrop={}; try{ setDrop=JSON.parse(localStorage.getItem(DROP_KEY)||'{}')||{}; }catch(e){}
+const DOWN='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4v11M5.5 10.5 10 15l4.5-4.5"/></svg>';
 function drawSetTop(){
   const box=$('set-top'); box.innerHTML='';
-  const ids=Object.keys(setUse).filter(id=>setUse[id]>=2&&$(id)&&id!=='wipe'&&id!=='clr-log'&&id!=='forget-brain')
+  const ids=Object.keys(setUse).filter(id=>setUse[id]>=2&&$(id)&&!/^(wipe|clr-log|forget-brain|open-hist|vac-start|vac-end|ai-clear)$/.test(id)
+      &&!(setDrop[id]!=null&&setUse[id]<setDrop[id]+5))
     .sort((a,b)=>setUse[b]-setUse[a]).slice(0,3);
   if(!ids.length) return;
   box.innerHTML='<div class="lab">Most used</div><div class="stack"></div>';
@@ -3343,7 +3405,13 @@ function drawSetTop(){
       const mo=new MutationObserver(()=>{ b.textContent=o.textContent; b.className=o.className; });
       mo.observe(o,{childList:true,characterData:true,subtree:true,attributes:true}); setTimeout(()=>mo.disconnect(),6000);
       o.click(); });
-    box.querySelector('.stack').appendChild(b);
+    const row=document.createElement('div'); row.className='mu'; row.appendChild(b);
+    const d=document.createElement('button'); d.className='btn drop'; d.innerHTML=DOWN;
+    d.setAttribute('aria-label','Send '+o.textContent.trim()+' back to its group');
+    d.addEventListener('click',()=>{ setDrop[id]=setUse[id]; try{ localStorage.setItem(DROP_KEY,JSON.stringify(setDrop)); }catch(_){}
+      log('settings','sent “'+o.textContent.trim()+'” back down from Most used'); drawSetTop(); });
+    row.appendChild(d);
+    box.querySelector('.stack').appendChild(row);
   });
 }
 /* ---------- AI: the key, and one way to ask ----------
