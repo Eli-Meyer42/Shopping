@@ -780,7 +780,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 38 · 29 Nov 2026</p>
+  <p class="buildstamp">Build 39 · 29 Nov 2026</p>
 </div>
 
 <script>
@@ -789,7 +789,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=38, BUILD_KEY='shop-build-n';
+const BUILD_N=39, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -970,6 +970,20 @@ function sinceLast(k){
   const t=bought[k]; if(!t||!t.length) return null;
   const now=Date.now(), last=t[t.length-1];
   return (now-last-awayMs(last,now))/86400000;
+}
+/* Asked for while away, something already on a list at home is wanted on the
+   trip: it moves to the trip's store (and goes back home with the rest). A
+   parked thing asked for again comes back to its list either way. */
+function wantedAgain(it){
+  let did='';
+  if(listOf(it)==='parked'&&!addToParked){ it.list=it.home||'grocery'; delete it.home; did='back from Parked'; }
+  const away=awayId();
+  /* only what was on a list from before the trip: something put at a store at home during it was put there on purpose */
+  if(away&&listOf(it)!=='parked'&&!it.stores.includes(away)&&(it.at||0)<(vacation.since||0)){
+    it.was=it.stores.filter(id=>!isAway(id)); it.stores=[away];
+    did=(did?did+', ':'')+'moved to '+store(away).name;
+  }
+  return did;
 }
 function vacationOn(place){
   place=(place||'Israel').trim().replace(/\s+/g,' ').slice(0,24); place=cap(place);
@@ -3544,9 +3558,10 @@ $('add-btn').addEventListener('click',()=>{
     const was=listOf(dupe);
     dupe.snoozed=false;
     if(RANK[tab]<RANK[was]){ if(tab!=='parked') delete dupe.home; dupe.list=tab; }
-    dupe.fresh=true; draw(); save();
+    const w=tab!=='parked'?wantedAgain(dupe):'';
+    dupe.fresh=true; draw(); save(); log('typed-dupe',dupe.name+(w?' · '+w:''));
     flash('“'+dupe.name+'” was already on '+listName(was)+
-      (listOf(dupe)!==was?' — moved it here.':'.'));
+      (w?' — '+w+'.':listOf(dupe)!==was?' — moved it here.':'.'));
     return;
   }
   addItem(v,false,tab); log('typed-add',v+' -> '+store(items[items.length-1].stores[0]).name+' / '+items[items.length-1].cat);
@@ -4229,6 +4244,7 @@ function addSpoken(base,fresh,sid,sure){
     dupe.snoozed=false; dupe.fresh=true;
     let extra='';
     if(sid&&!dupe.stores.includes(sid)){ dupe.stores.push(sid); extra=' · added to '+store(sid).name; }
+    else if(!sid){ const w=wantedAgain(dupe); if(w) extra=' · '+w; }
     vlog(esc(dupe.name)+'<span class="where">already on the list'+esc(extra)+'</span>');
     log('voice-dupe',dupe.name+extra);
     return dupe;
