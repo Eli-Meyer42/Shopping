@@ -651,7 +651,6 @@ body.compact .store-head{height:52px;}
   <h3>Settings</h3>
 
   <div class="syncrow" style="margin-top:2px"><span class="syncdot off" id="syncdot"></span><span id="syncword">Not connected</span></div>
-  <div class="stack" style="margin-top:12px"><button class="btn" id="open-hist">Buying history</button></div>
   <div id="set-top"></div>
 
   <details class="grp" id="vac-grp"><summary>Vacation mode<span class="val" id="vac-val" style="margin-left:auto;margin-right:10px;font-weight:500;color:var(--soft);font-size:14.5px"></span></summary>
@@ -702,6 +701,7 @@ body.compact .store-head{height:52px;}
   </details>
 
   <details class="grp"><summary>History and backups</summary>
+    <div class="stack" style="margin-bottom:14px"><button class="btn" id="open-hist">Buying history</button></div>
     <p style="margin-bottom:9px" id="ghstate">Not set up.</p>
     <div class="stack">
       <button class="btn" id="gh-send">Send history now</button>
@@ -780,7 +780,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 37 · 29 Nov 2026</p>
+  <p class="buildstamp">Build 38 · 29 Nov 2026</p>
 </div>
 
 <script>
@@ -789,7 +789,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=37, BUILD_KEY='shop-build-n';
+const BUILD_N=38, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -3392,7 +3392,7 @@ let setDrop={}; try{ setDrop=JSON.parse(localStorage.getItem(DROP_KEY)||'{}')||{
 const DOWN='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4v11M5.5 10.5 10 15l4.5-4.5"/></svg>';
 function drawSetTop(){
   const box=$('set-top'); box.innerHTML='';
-  const ids=Object.keys(setUse).filter(id=>setUse[id]>=2&&$(id)&&!/^(wipe|clr-log|forget-brain|open-hist|vac-start|vac-end|ai-clear)$/.test(id)
+  const ids=Object.keys(setUse).filter(id=>setUse[id]>=2&&$(id)&&!/^(wipe|clr-log|forget-brain|vac-start|vac-end|ai-clear)$/.test(id)
       &&!(setDrop[id]!=null&&setUse[id]<setDrop[id]+5))
     .sort((a,b)=>setUse[b]-setUse[a]).slice(0,3);
   if(!ids.length) return;
