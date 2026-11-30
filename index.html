@@ -780,7 +780,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 39 · 29 Nov 2026</p>
+  <p class="buildstamp">Build 40 · 30 Nov 2026</p>
 </div>
 
 <script>
@@ -789,7 +789,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=39, BUILD_KEY='shop-build-n';
+const BUILD_N=40, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -971,19 +971,18 @@ function sinceLast(k){
   const now=Date.now(), last=t[t.length-1];
   return (now-last-awayMs(last,now))/86400000;
 }
-/* Asked for while away, something already on a list at home is wanted on the
-   trip: it moves to the trip's store (and goes back home with the rest). A
-   parked thing asked for again comes back to its list either way. */
+/* The trip and home are two separate lists that never mix. An item belongs to
+   the trip if it is at the trip's store, and to home otherwise; a duplicate is
+   only a duplicate on the same side. While away, what you add is the trip's,
+   unless a store at home is said first ("Publix eggs"). */
+const tripSide=i=>i.stores.some(isAway);
+const addingToTrip=sid=>!!awayId()&&!addToParked&&(!sid||isAway(sid));
+/* the trip's store is put away between trips, with whatever was left on it */
+const putAway=i=>i.stores.length>0&&i.stores.every(id=>{ const x=stores.find(y=>y.id===id); return x&&x.hide; });
+/* a parked thing asked for again, at home, comes back to its list */
 function wantedAgain(it){
-  let did='';
-  if(listOf(it)==='parked'&&!addToParked){ it.list=it.home||'grocery'; delete it.home; did='back from Parked'; }
-  const away=awayId();
-  /* only what was on a list from before the trip: something put at a store at home during it was put there on purpose */
-  if(away&&listOf(it)!=='parked'&&!it.stores.includes(away)&&(it.at||0)<(vacation.since||0)){
-    it.was=it.stores.filter(id=>!isAway(id)); it.stores=[away];
-    did=(did?did+', ':'')+'moved to '+store(away).name;
-  }
-  return did;
+  if(listOf(it)==='parked'&&!addToParked&&!awayId()){ it.list=it.home||'grocery'; delete it.home; return 'back from Parked'; }
+  return '';
 }
 function vacationOn(place){
   place=(place||'Israel').trim().replace(/\s+/g,' ').slice(0,24); place=cap(place);
@@ -1003,24 +1002,17 @@ function vacationOn(place){
 function vacationOff(){
   if(!vacation.on) return;
   const st=store(vacation.sid), now=Date.now(), away=now-(vacation.since||now);
-  /* anything still on the trip's list goes back to where it is usually bought */
-  const back=[];
-  items.forEach(i=>{
-    if(i.done||!i.stores.includes(vacation.sid)) return;
-    const home=(i.was&&i.was.filter(id=>!isAway(id)))||[];
-    i.stores=home.length?home:classify(i.name)[0].filter(id=>!isAway(id));
-    if(!i.stores.length) i.stores=[P];
-    delete i.was; back.push(i.name);
-  });
+  /* anything still on the trip's list stays with the trip, put away until the next one */
+  const back=items.filter(i=>!i.done&&i.stores.includes(vacation.sid)).map(i=>i.name);
   /* the questions that waited, wait the length of the trip */
   items.forEach(i=>{ if(i.snoozed&&i.napDue) i.napDue+=away; });
   (vacation.folded||[]).forEach(id=>{ shut['S'+id]=false; });
   if(st&&st.vacation){ st.hide=true; stores=stores.filter(x=>x!==st).concat([st]); }
   const spans=(vacation.spans||[]).concat([[vacation.since||now,now]]).slice(-10);
-  log('vacation','OFF after '+secs(away)+(back.length?' · back to their usual stores: '+back.join(', '):''));
+  log('vacation','OFF after '+secs(away)+(back.length?' · kept with '+(st?st.name:'the trip')+' for next time: '+back.join(', '):''));
   vacation={on:false,sid:vacation.sid,spans:spans};
   draw(); save();
-  flash('Welcome home. '+(back.length?back.length+' item'+(back.length===1?'':'s')+' moved back to the usual stores.':'Vacation mode is off.'));
+  flash('Welcome home. '+(back.length?back.length+' item'+(back.length===1?' stays':'s stay')+' on the '+(st?st.name:'trip')+' list for next time.':'Vacation mode is off.'));
 }
 const noKey=(sid,name)=>sid+'|'+key(name);
 function aisleFor(it,sid){
@@ -2343,7 +2335,7 @@ const listOf=i=>i.list==='errand'?'errand':i.list==='parked'?'parked':'grocery';
    called 'errand' (that is what is saved); this is the only place its name lives. */
 const ELSE='General';
 const listName=l=>l==='errand'?ELSE:l==='parked'?'Parked':'Groceries';
-const inTab=i=>listOf(i)===tab;
+const inTab=i=>listOf(i)===tab&&!putAway(i);
 /* focused on one store: everything else gets out of the way */
 const focusOn=()=>(tab==='grocery'&&focus&&stores.some(s=>s.id===focus))?focus:null;
 const inFocus=i=>{const f=focusOn();return !f||i.stores.includes(f);};
@@ -2353,8 +2345,8 @@ function draw(){
   guessCache={};
   items.forEach(i=>{ if(listOf(i)==='parked'&&i.was){ i.stores=i.was.filter(id=>!isAway(id)); if(!i.stores.length) i.stores=[P]; delete i.was; } });
   const host=$('stores'); host.innerHTML='';
-  $('n-g').textContent=items.filter(i=>!i.done&&listOf(i)==='grocery'&&!i.snoozed).length||'';
-  $('n-e').textContent=items.filter(i=>!i.done&&listOf(i)==='errand'&&!i.snoozed).length||'';
+  $('n-g').textContent=items.filter(i=>!i.done&&listOf(i)==='grocery'&&!i.snoozed&&!putAway(i)).length||'';
+  $('n-e').textContent=items.filter(i=>!i.done&&listOf(i)==='errand'&&!i.snoozed&&!putAway(i)).length||'';
   $('n-p').textContent=items.filter(i=>listOf(i)==='parked').length||'';
   $('n-h').textContent=Object.keys(bought).length||'';
   $('tab-h').classList.toggle('cur',tab==='history');
@@ -2392,7 +2384,7 @@ function draw(){
   stores.forEach(s=>{
     if(f&&s.id!==f) return;
     const mine=items.filter(i=>i.stores.includes(s.id)&&live(i));
-    if(s.hide&&!mine.length) return;
+    if(s.hide) return;
     if(!mine.length) return;
     const sec=document.createElement('section');
     sec.className='store'+(shut['S'+s.id]?' closed':'');
@@ -3033,7 +3025,9 @@ function drawHistory(host){
     d.setAttribute('aria-label',nm+': bought '+r.n+' time'+(r.n===1?'':'s')+', '+(r.every?how+', ':'')+'last '+when+(live?'. Already on the list':'. Tap to add'));
     d.addEventListener('click',()=>{
       if(live){ log('history-tap',r.k+' is already on the list'); flash(nm+' is already on the list.'); return; }
-      addItem(nm,true); log('history-add',r.k); draw(); save(); flash('Added '+nm+' to the list.');
+      addItem(nm,true); const it=items[items.length-1];
+      if(it.was){ it.stores=it.was; delete it.was; }          // the history at home fills the lists at home
+      log('history-add',r.k); draw(); save(); flash('Added '+nm+' to '+store(it.stores[0]).name+'.');
     });
     box.appendChild(d);
   });
@@ -3552,7 +3546,7 @@ $('add-btn').addEventListener('click',()=>{
     if(it) flash('Added '+it.name+' at '+store(it.stores[0]).name+'.');
     draw(); save(); return;
   }
-  const dupe=items.find(i=>!i.done&&key(i.name)===key(v));
+  const dupe=items.find(i=>!i.done&&key(i.name)===key(v)&&tripSide(i)===addingToTrip(null));
   if(dupe){
     box.value='';
     const was=listOf(dupe);
@@ -3981,9 +3975,14 @@ function storeFirst(base){
   for(const st of stores){
     /* the whole name, always. "Whole Foods" must be said in full: matching on
        "whole" alone would swallow whole milk, and "kosher" kosher salt. */
-    const full=norm(st.said||st.name);       // what it is called aloud can be longer than what its sign says
-    if(full&&b.startsWith(full+' ')){
-      const rest=norm(base).slice(full.length).trim();
+    /* what it is called aloud ("kosher market"), then what its sign says
+       ("kosher") — the short one only when the whole phrase isn't itself a
+       thing I know, so "kosher salt" stays salt */
+    const names=[st.said,st.name].filter(Boolean).map(norm);
+    for(const full of names){
+      if(!full||!b.startsWith(full+' ')) continue;
+      if(full!==names[0]&&(look(b)||learned[b])) continue;
+      const rest=b.slice(full.length).trim();
       if(rest) return {sid:st.id,rest:rest};
     }
   }
@@ -4239,7 +4238,8 @@ function heard(text,typed){
    is never second-guessed afterwards */
 let addToParked=false;
 function addSpoken(base,fresh,sid,sure){
-  const dupe=items.find(i=>!i.done&&key(i.name)===key(base));
+  const trip=addingToTrip(sid);
+  const dupe=items.find(i=>!i.done&&key(i.name)===key(base)&&tripSide(i)===trip);
   if(dupe){
     dupe.snoozed=false; dupe.fresh=true;
     let extra='';
@@ -4306,7 +4306,7 @@ const HELD_MAX=12, HELD_TTL=7*86400000;
 const pairKey=(a,b)=>[key(a),key(b)].sort().join('|');
 function nearCheck(it){
   if(!it||it.done) return null;
-  const o=items.find(i=>i.id!==it.id&&!i.done&&variantOf(i.name,it.name)&&!(brain.both||{})[pairKey(i.name,it.name)]);
+  const o=items.find(i=>i.id!==it.id&&!i.done&&tripSide(i)===tripSide(it)&&!putAway(i)&&variantOf(i.name,it.name)&&!(brain.both||{})[pairKey(i.name,it.name)]);
   if(!o) return null;
   queueReview({t:Date.now()+2,kind:'near',id:it.id,name:it.name,oid:o.id,oname:o.name});
   log('near','“'+it.name+'” is very like “'+o.name+'”, already on the list: asked');
