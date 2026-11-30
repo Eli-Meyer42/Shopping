@@ -153,6 +153,9 @@
   .toast button{flex:none;font:inherit;font-weight:700;color:#fff;background:rgba(255,255,255,.18);border:none;border-radius:9px;padding:7px 12px;cursor:pointer;}
   @media (prefers-reduced-motion:reduce){ .toast{transition:none;} }
   .mainadd{display:none;}
+  .vacbar{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:10px 0 0;padding:9px 12px;border:none;border-radius:14px;
+    background:color-mix(in srgb,var(--vac,#1F56B3) 13%,#fff);color:color-mix(in srgb,var(--vac,#1F56B3) 85%,#000);font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;}
+  .vacbar svg{width:17px;height:17px;flex:none;}
   .noterow{padding:10px 0;border-top:1px solid var(--hair);font-size:15.5px;line-height:1.4;}
   .noterow:first-child{border-top:none;}
   .noterow .when{display:block;font-size:12.5px;color:var(--faint);margin-bottom:2px;}
@@ -534,6 +537,7 @@ body.compact .store-head{height:52px;}
     </div>
     <div class="focusbar" id="focusbar" style="display:none"></div>
     <div class="focusbar warnbar" id="alertbar" style="display:none"></div>
+    <button class="vacbar" id="vacbar" style="display:none"></button>
   </div>
 </header>
 
@@ -641,6 +645,21 @@ body.compact .store-head{height:52px;}
   <div class="syncrow" style="margin-top:2px"><span class="syncdot off" id="syncdot"></span><span id="syncword">Not connected</span></div>
   <div class="stack" style="margin-top:12px"><button class="btn" id="open-hist">Buying history</button></div>
   <div id="set-top"></div>
+
+  <details class="grp" id="vac-grp"><summary>Vacation mode<span class="val" id="vac-val" style="margin-left:auto;margin-right:10px;font-weight:500;color:var(--soft);font-size:14.5px"></span></summary>
+    <div id="vac-off">
+      <p style="margin-bottom:9px">For a trip. New items go to a store named after where you are, which follows its own rules:
+        nothing about it is learned, it isn’t counted in the buying history, and the suggestions from home wait until you’re back.</p>
+      <div class="inline">
+        <input id="vac-place" placeholder="Where to" value="Israel" autocomplete="off">
+        <button class="btn primary" id="vac-start">Start</button>
+      </div>
+    </div>
+    <div id="vac-on" style="display:none">
+      <p style="margin-bottom:9px" id="vac-state"></p>
+      <div class="stack"><button class="btn" id="vac-end">I’m home — end vacation mode</button></div>
+    </div>
+  </details>
 
   <details class="grp"><summary>Display</summary>
     <div class="seg">
@@ -753,7 +772,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 35 · 27 Nov 2026</p>
+  <p class="buildstamp">Build 36 · 29 Nov 2026</p>
 </div>
 
 <script>
@@ -762,7 +781,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=35, BUILD_KEY='shop-build-n';
+const BUILD_N=36, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -911,6 +930,71 @@ let stores=[{id:'s1',name:'Publix',color:'#1E7B45'},{id:'s2',name:'Kosher market
    gave most often to other things in the same aisle of that store — and a
    guess always looks like a guess. Numbers never change the order of the list. */
 let aisleNo={}, guessCache={};
+/* ---------- vacation mode ----------
+   Away from home, the shopping happens somewhere else for a while. While it is
+   on, anything added to Groceries or General goes to one temporary store named
+   after the place (Israel), unless a store is said first ("Publix eggs"). That
+   store keeps its own rules, because none of it should outlast the trip:
+     · nothing about it is learned — no store lessons, no aisle order, no trips
+     · what is bought there isn't counted in the buying history
+     · "usually buy about now" and the snoozed-item questions wait
+     · the time away is left out of every "how often", so coming home doesn't
+       make everything look overdue
+   Turning it off sends anything still on the trip's list back to its usual
+   store, and hides the trip's store until the next time.               */
+let vacation={};   // {on, sid, since, spans:[[from,to],…], folded:[store ids folded on the way out]}
+const awayId=()=>vacation&&vacation.on&&stores.some(s=>s.id===vacation.sid)?vacation.sid:null;
+const isAway=sid=>!!sid&&stores.some(s=>s.id===sid&&s.vacation);
+/* how much of the stretch a..b was spent away */
+function awayMs(a,b){
+  let n=0; const sp=(vacation.spans||[]).slice();
+  if(vacation.on&&vacation.since) sp.push([vacation.since,Date.now()]);
+  sp.forEach(([x,y])=>{ const lo=Math.max(a,x), hi=Math.min(b,y); if(hi>lo) n+=hi-lo; });
+  return n;
+}
+/* days since something was last bought, not counting time away */
+function sinceLast(k){
+  const t=bought[k]; if(!t||!t.length) return null;
+  const now=Date.now(), last=t[t.length-1];
+  return (now-last-awayMs(last,now))/86400000;
+}
+function vacationOn(place){
+  place=(place||'Israel').trim().replace(/\s+/g,' ').slice(0,24); place=cap(place);
+  let st=stores.find(x=>x.vacation&&norm(x.name)===norm(place))||stores.find(x=>norm(x.name)===norm(place));
+  if(!st){ st={id:'s'+(sseq++)+IDTAG,name:place,color:'#1F56B3',vacation:true}; stores.push(st); }
+  st.vacation=true; delete st.hide;
+  /* the trip's store first, the stores at home folded out of the way */
+  stores=[st].concat(stores.filter(x=>x!==st));
+  const folded=[];
+  stores.forEach(x=>{ if(x!==st&&!shut['S'+x.id]){ shut['S'+x.id]=true; folded.push(x.id); } });
+  shut['S'+st.id]=false;
+  vacation={on:true,sid:st.id,since:Date.now(),spans:(vacation.spans||[]).slice(-10),folded:folded};
+  log('vacation','ON · new items go to '+st.name+' · stores at home folded: '+folded.map(id=>store(id).name).join(', '));
+  draw(); save();
+  flash('Vacation mode is on. New items go to '+st.name+'.');
+}
+function vacationOff(){
+  if(!vacation.on) return;
+  const st=store(vacation.sid), now=Date.now(), away=now-(vacation.since||now);
+  /* anything still on the trip's list goes back to where it is usually bought */
+  const back=[];
+  items.forEach(i=>{
+    if(i.done||!i.stores.includes(vacation.sid)) return;
+    const home=(i.was&&i.was.filter(id=>!isAway(id)))||[];
+    i.stores=home.length?home:classify(i.name)[0].filter(id=>!isAway(id));
+    if(!i.stores.length) i.stores=[P];
+    delete i.was; back.push(i.name);
+  });
+  /* the questions that waited, wait the length of the trip */
+  items.forEach(i=>{ if(i.snoozed&&i.napDue) i.napDue+=away; });
+  (vacation.folded||[]).forEach(id=>{ shut['S'+id]=false; });
+  if(st&&st.vacation){ st.hide=true; stores=stores.filter(x=>x!==st).concat([st]); }
+  const spans=(vacation.spans||[]).concat([[vacation.since||now,now]]).slice(-10);
+  log('vacation','OFF after '+secs(away)+(back.length?' · back to their usual stores: '+back.join(', '):''));
+  vacation={on:false,sid:vacation.sid,spans:spans};
+  draw(); save();
+  flash('Welcome home. '+(back.length?back.length+' item'+(back.length===1?'':'s')+' moved back to the usual stores.':'Vacation mode is off.'));
+}
 const noKey=(sid,name)=>sid+'|'+key(name);
 function aisleFor(it,sid){
   const own=aisleNo[noKey(sid,it.name)];
@@ -1012,8 +1096,12 @@ function whichList(st,ct,name){
 }
 function addItem(name,fresh,forceList){
   const [st,ct]=classify(name);
-  items.push({id:newId(),name:name,stores:st,cat:ct,
-    list:forceList||whichList(st,ct,name),done:false,fresh:!!fresh,at:Date.now()});
+  const it={id:newId(),name:name,stores:st,cat:ct,
+    list:forceList||whichList(st,ct,name),done:false,fresh:!!fresh,at:Date.now()};
+  /* away: it is bought on the trip; where it would usually go is kept for coming home */
+  const away=awayId();
+  if(away&&it.list!=='parked'){ it.was=st.slice(); it.stores=[away]; }
+  items.push(it);
 }
 /* older saves used a single store id */
 function migrate(){
@@ -1587,7 +1675,7 @@ function logText(){
    newer version of each piece wins, an addition on either side is kept, and a
    deletion only beats an item that hasn't been touched since. */
 const GONE_TTL=45*24*3600*1000;          // how long a deletion marker is remembered
-const LWW_FIELDS=['bought','order','hist','keepUrl','shut','route','compact','focus','brain','heads','held'];
+const LWW_FIELDS=['bought','order','hist','keepUrl','shut','route','compact','focus','brain','heads','held','vacation'];
 const ADD_ONLY=['learned','aliases','aisleNo'];    // nothing is ever removed from these
 const FIELDS=LWW_FIELDS.concat(ADD_ONLY,['stores']);
 
@@ -1701,7 +1789,7 @@ function mergeSnaps(L,R){
    new feature can't forget to do it. */
 const FIELD={stores:()=>stores,learned:()=>learned,aliases:()=>aliases,bought:()=>bought,order:()=>order,
   hist:()=>hist,keepUrl:()=>keepUrl,shut:()=>shut,route:()=>route,compact:()=>compact,focus:()=>focus,
-  brain:()=>brain,heads:()=>heads,held:()=>held,aisleNo:()=>aisleNo};
+  brain:()=>brain,heads:()=>heads,held:()=>held,aisleNo:()=>aisleNo,vacation:()=>vacation};
 function reshadow(){
   shadow={}; items.forEach(i=>{shadow[i.id]=sig(i);});
   shadowF={}; FIELDS.forEach(f=>{shadowF[f]=canon(FIELD[f]());});
@@ -1912,7 +2000,7 @@ function cloudPush(){
 }
 
 let rev=0;
-function snap(){ return {aisleNo,items,stores,learned,aliases,bought,order,hist,keepUrl,shut,route,compact,seq,sseq,patches,focus,brain,heads,held,gone,fu,unsyncedFrom,rev}; }
+function snap(){ return {vacation,aisleNo,items,stores,learned,aliases,bought,order,hist,keepUrl,shut,route,compact,seq,sseq,patches,focus,brain,heads,held,gone,fu,unsyncedFrom,rev}; }
 function applyState(d){
   if(!d||!d.items) return false;
   items=d.items; stores=d.stores||stores; learned=d.learned||{}; aliases=d.aliases||{};
@@ -1922,7 +2010,7 @@ function applyState(d){
   patches=d.patches||{}; focus=d.focus||null; rev=d.rev||0;
   unsyncedFrom=d.unsyncedFrom||0;
   heads=d.heads||{}; held=Array.isArray(d.held)?d.held:[]; gone=d.gone||{}; fu=d.fu||{};
-  aisleNo=d.aisleNo||{}; guessCache={};
+  aisleNo=d.aisleNo||{}; guessCache={}; vacation=d.vacation||{};
   brain=Object.assign({pairs:{},no:{},trail:[],trailT:0,trips:0},d.brain||{});
   route=(d.route||ALL).filter(c=>typeof c==='string'&&c.trim()).map(c=>OLD[c]||c);
   route=route.filter((c,i)=>route.indexOf(c)===i);
@@ -2201,7 +2289,7 @@ function unmarkBought(name){
 function cadence(name){
   const t=bought[norm(name)];
   if(!t||t.length<2) return null;
-  let sum=0; for(let i=1;i<t.length;i++) sum+=t[i]-t[i-1];
+  let sum=0; for(let i=1;i<t.length;i++) sum+=t[i]-t[i-1]-awayMs(t[i-1],t[i]);
   const d=(sum/(t.length-1))/86400000;
   return d>=1?d:null;                    // ticked twice in a day is a slip of the thumb, not a rhythm
 }
@@ -2212,7 +2300,9 @@ const daysSince=name=>{
 
 function flip(id,row,inCart,sid){
   const go=()=>{const it=items.find(x=>x.id===id); it.done=!it.done; it.fresh=false;
-    if(it.done){ markBought(it.name); noteTick(it,sid); } else { unmarkBought(it.name); noteUntick(it); }
+    const onTrip=isAway(focusOn()||sid||(it.stores.length===1?it.stores[0]:null))||(!sid&&it.stores.every(isAway));
+    if(it.done){ if(onTrip) it.trip=1; else markBought(it.name); noteTick(it,sid); }
+    else { if(it.trip) delete it.trip; else unmarkBought(it.name); noteUntick(it); }
     log(it.done?'check':'uncheck',it.name+' ('+it.cat+')'); draw(); save();
     if(it.done&&!tips.bin){ tips.bin=1; STORE.set('shop-tips-1',JSON.stringify(tips));
       flash('In the cart. If something shouldn\u2019t count as bought, the bin beside it there removes it instead.'); }};
@@ -2233,6 +2323,7 @@ const live=i=>!i.done&&inTab(i)&&!i.snoozed&&inFocus(i);
 
 function draw(){
   guessCache={};
+  items.forEach(i=>{ if(listOf(i)==='parked'&&i.was){ i.stores=i.was.filter(id=>!isAway(id)); if(!i.stores.length) i.stores=[P]; delete i.was; } });
   const host=$('stores'); host.innerHTML='';
   $('n-g').textContent=items.filter(i=>!i.done&&listOf(i)==='grocery'&&!i.snoozed).length||'';
   $('n-e').textContent=items.filter(i=>!i.done&&listOf(i)==='errand'&&!i.snoozed).length||'';
@@ -2265,6 +2356,7 @@ function draw(){
       focus=null;draw();save();});
   } else fb.style.display='none';
 
+  vacPaint();
   if(tab==='history'){ drawHistory(host); return drawTail(); }
   if(tab==='parked'){ drawParked(host); return drawTail(); }
   if(tab==='errand'){ drawErrands(host); drawSnoozed(host); return drawTail(); }
@@ -2272,6 +2364,7 @@ function draw(){
   stores.forEach(s=>{
     if(f&&s.id!==f) return;
     const mine=items.filter(i=>i.stores.includes(s.id)&&live(i));
+    if(s.hide&&!mine.length) return;
     if(!mine.length) return;
     const sec=document.createElement('section');
     sec.className='store'+(shut['S'+s.id]?' closed':'');
@@ -2426,6 +2519,7 @@ function drawSnoozed(host){
 
 function noteTick(it,sid){
   if(listOf(it)!=='grocery') return;         // errands aren't walked in aisle order
+  if(isAway(focusOn()||sid||it.stores[0])) return;   // nor is a shop on holiday counted as a trip
   const now=Date.now();
   if(now-(brain.trailT||0)>TRIP_GAP){        // new trip
     brain.trail=[]; brain.trips=(brain.trips||0)+1;
@@ -2436,6 +2530,7 @@ function noteTick(it,sid){
   /* the store whose section was tapped — an item listed at two stores is only
      being bought in one of them */
   const at=focusOn()||sid||it.stores[0];
+  if(isAway(at)) return;                    // a shop on holiday says nothing about the shops at home
   const cat=route.includes(it.cat)?it.cat:'Other';
   brain.trail.push({sid:at,cat:cat,id:it.id});
   retrail(at);                              // (the trail starts afresh with each trip, so it stays short)
@@ -2501,12 +2596,13 @@ function storeHunch(){
    Needs three purchases — two gaps — before a rhythm is believed. Turned down,
    it stays quiet until one more of its usual gaps has gone by. */
 function dueHunch(){
+  if(awayId()) return null;                 // away: nothing at home is running out
   let best=null;
   const now=Date.now();
   for(const k in bought){
     const t=bought[k]; if(t.length<3) continue;
     const every=cadence(k); if(!every||every<1.5) continue;
-    const last=(now-t[t.length-1])/86400000, due=last/every;
+    const last=sinceLast(k), due=last/every;
     if(due<1.1) continue;
     if(items.some(i=>norm(i.name)===k)) continue;            // on a list already, or parked on purpose
     const id='due|'+k, no=brain.no[id];
@@ -2798,7 +2894,7 @@ function autoCart(){
   const now=Date.now();
   if(done.some(i=>now-(i.u||0)<CART_STALE)) return false;
   let kept=0;
-  done.forEach(i=>{ const k=norm(i.name); if(!bought[k]&&knownThing(i.name)&&!looksSpoken(i.name,false)){ bought[k]=[i.u||now]; kept++; } });
+  done.forEach(i=>{ const k=norm(i.name); if(!i.trip&&!bought[k]&&knownThing(i.name)&&!looksSpoken(i.name,false)){ bought[k]=[i.u||now]; kept++; } });
   /* the shop is over: anything snoozed before its last tick was snoozed for that shop */
   const lastTick=Math.max.apply(null,done.map(i=>i.u||0));
   items.forEach(i=>{ if(i.snoozed&&i.napAt&&i.napAt<=lastTick&&!(i.napNo||i.napLong)&&i.napDue>now) i.napDue=now; });
@@ -2879,7 +2975,7 @@ function drawHistory(host){
     const p=document.createElement('p'); p.className='hint'; p.style.marginTop='16px';
     p.textContent='Nothing bought yet. Each thing you check off is counted here.'; host.appendChild(p); return;
   }
-  const rows=names.map(k=>{ const t=bought[k], last=(Date.now()-t[t.length-1])/86400000, every=cadence(k);
+  const rows=names.map(k=>{ const t=bought[k], last=sinceLast(k), every=cadence(k);
     return {k:k,n:t.length,last:last,every:every,due:every?last/every:0}; })
     .sort((a,b)=>b.n-a.n||a.last-b.last);
   const box=document.createElement('div'); box.className='flat hist';
@@ -2963,6 +3059,7 @@ function openMove(id){
   const so=$('mv-stores'); so.innerHTML='';
   stores.forEach(s=>{
     const on=it.stores.includes(s.id);
+    if(s.hide&&!on) return;
     const b=document.createElement('button'); b.className='opt'+(on?' cur':'');
     b.innerHTML='<span class="dot" style="background:'+s.color+'"></span><span style="flex:1">'+esc(s.name)+
       '</span><span class="mark">'+(on?'✓':'')+'</span>';
@@ -3028,12 +3125,16 @@ function openMove(id){
 function remember(it){
   const l=listOf(it);
   log('move',it.name+' -> '+it.stores.map(id=>store(id).name).join('+')+' / '+it.cat+' / '+l);
+  /* a lesson keeps the stores at home; the trip's store is never remembered */
+  let keep=it.stores.filter(id=>!isAway(id));
+  if(!keep.length){ const k=learned[norm(it.name)]; keep=(it.was&&it.was.filter(id=>!isAway(id)))||(k&&k[0])||classify(it.name,true)[0]; }
+  it={...it,stores:keep.slice()};
   learned[norm(it.name)]=[it.stores.slice(),it.cat,l==='parked'?(it.home||'grocery'):l];
   /* and a lesson for its relatives: other things ending in the same word,
      when that word isn't one I already know */
   const w=norm(it.name).split(' '), last=w[w.length-1];
   if(w.length>1&&!look(last)) heads[last]=[it.stores.slice(),it.cat,l==='parked'?(it.home||'grocery'):l];
-  it.fresh=false;
+  const real=items.find(x=>x.id===it.id); if(real) real.fresh=false;
 }
 
 $('mv-new-save').addEventListener('click',()=>{
@@ -3094,6 +3195,7 @@ function napWoke(it,how){
   log('wake',it.name+' ('+how+')');
 }
 function napHunch(){
+  if(awayId()) return null;                 // away: the snoozed things at home can wait
   const now=Date.now(); let ch=false;
   const naps=items.filter(i=>i.snoozed&&!i.done&&listOf(i)!=='parked');
   naps.forEach(i=>{ if(!i.napDue){ i.napAt=i.napAt||now; i.napDue=now+DAY; ch=true; } });   // snoozed before this existed: ask tomorrow
@@ -3197,6 +3299,7 @@ function openFocusPick(){
   stores.forEach(s=>{
     const n=items.filter(i=>i.stores.includes(s.id)&&!i.done&&listOf(i)==='grocery'&&!i.snoozed).length;
     if(!n&&s.id!==focus) return;
+    if(s.hide) return;
     const b=document.createElement('button');
     b.className='opt'+(s.id===focus?' cur':'');
     b.innerHTML='<span class="dot" style="background:'+s.color+'"></span>'+
@@ -3305,7 +3408,20 @@ function drawNotes(){
   $('notes-list').innerHTML=ns.length?ns.map(e=>'<div class="noterow"><span class="when">'+esc(day(e.t))+'</span>'+esc(String(e.d).replace(/\s*\((?:said without “note”|typed|heard as “no …”|[^()]*)\)\s*$/,''))+'</div>').join('')
     :'<p>No notes yet. Say or type “note …” on the add page.</p>';
 }
-function openSettings(){ drawRoute(); wipeDisarm(); drawSetTop(); drawNotes(); aiPaint(); document.querySelectorAll('#sheet-set details.grp').forEach(d=>{ d.open=false; }); show('sheet-set'); }
+const PLANE='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M8.2 11.4 3 13.6l-.8-1.1 4.6-3.4-.4-5.6 1.3-.5 2.7 4.9 5-1.7c1-.3 1.9.6 1.6 1.6l-.1.2-5.3 2.6-.2 5.6-1.3.6-1.9-4.6Z"/></svg>';
+function vacPaint(){
+  const on=!!awayId(), st=on?store(vacation.sid):null;
+  if($('vac-val')) $('vac-val').textContent=on?'on · '+st.name:'off';
+  if($('vac-off')){ $('vac-off').style.display=on?'none':''; $('vac-on').style.display=on?'':'none'; }
+  if(on&&$('vac-state')) $('vac-state').textContent='On since '+new Date(vacation.since).toLocaleDateString([], {weekday:'short',day:'numeric',month:'short'})+
+    '. New items go to '+st.name+'. Say a store first (“Publix eggs”) to put something on a list at home.';
+  const b=$('vacbar'); b.style.display=on&&!focusOn()?'flex':'none';
+  if(on){ b.style.setProperty('--vac',st.color); b.innerHTML=PLANE+'Vacation mode · new items go to '+esc(st.name); }
+}
+$('vacbar').addEventListener('click',()=>{ openSettings(); $('vac-grp').open=true; });
+$('vac-start').addEventListener('click',()=>{ vacationOn($('vac-place').value); closeSheets(); });
+$('vac-end').addEventListener('click',()=>{ vacationOff(); closeSheets(); });
+function openSettings(){ drawRoute(); wipeDisarm(); drawSetTop(); drawNotes(); aiPaint(); vacPaint(); document.querySelectorAll('#sheet-set details.grp').forEach(d=>{ d.open=false; }); show('sheet-set'); }
 $('gear').addEventListener('click',openSettings);
 $('open-import').addEventListener('click',()=>{$('paste').value='';$('warn').style.display='none';pendingNote=null;show('sheet-import');});
 
@@ -3538,7 +3654,7 @@ function voiceOpen(){
   $('v-heard').textContent=''; $('v-text').value='';
   $('v-hint').textContent='Listening… say “done” when finished';
   $('voice').classList.add('on');
-  $('v-text').placeholder=addToParked?'Type something to park':'Or type it';
+  $('v-text').placeholder=addToParked?'Type something to park':awayId()?'Or type it — it goes to '+store(awayId()).name:'Or type it';
   drawHunch();
   /* no speech on this browser: the panel still opens, for typing and for the cards */
   if(!SR){ $('v-pulse').className='vpulse idle'; $('v-hint').textContent='No voice here — type below'; log('voice-open','typing only: no SpeechRecognition'); return; }
@@ -4051,7 +4167,7 @@ function addSpoken(base,fresh,sid,sure){
   }
   addItem(base.replace(/^\w/,c=>c.toUpperCase()),true);
   const it=items[items.length-1];
-  if(sid) it.stores=[sid];                       // a store named out loud beats the guess
+  if(sid){ it.stores=[sid]; delete it.was; }     // a store named out loud beats the guess
   /* the add page was opened from Parked: that is where new things go */
   if(addToParked){
     it.home=listOf(it)==='parked'?'grocery':listOf(it); it.list='parked'; it.fresh=false;
