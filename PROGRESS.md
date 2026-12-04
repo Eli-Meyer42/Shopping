@@ -54,8 +54,15 @@ Each finished task is committed and pushed, and this file is updated with it.
     opening, snooze/park/remove/undo suites: all pass.
   - Noted, by design: no Shop button while away (Israel is the only store
     shown, so there is nothing to narrow to).
-- [ ] 5. Code cleanup (dead code, unused styles and icons, duplicate CSS,
-      one-off patches that can no longer run), each removal separate
+- [x] 5. Code cleanup — Build 44
+  - Removed: the switched-off copy of the activity log to Firebase (off
+    since Build 19 for privacy; the log goes to the private GitHub repo),
+    the unused eye icon, an unused date helper, and two unused CSS rules.
+  - Kept on purpose: the one-off repairs (all have run on the phone, but
+    they would bring an old backup up to date if one were restored); the
+    old colour palette under the new look (merging them would rewrite most
+    of the styles for no visible change).
+  - All 28 suites pass (one test updated for Build 43's non-breaking space).
 - [ ] 6. Ship and verify each deploy; write the final report below: exactly
       what changed, and how to undo each change
 

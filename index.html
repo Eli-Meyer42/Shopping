@@ -73,7 +73,6 @@
   .store-head{display:flex;align-items:center;gap:10px;padding:0 12px;height:46px;cursor:pointer;
     background:var(--surface);border-bottom:1px solid var(--hair);}
   body.compact .store-head{height:42px;}
-  .swatch{width:9px;height:22px;border-radius:5px;flex:none;}
   .store-head h2{flex:1;font-size:18px;}
   .num{font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums;}
   .caret{width:15px;height:15px;color:var(--faint);transition:transform .18s;flex:none;}
@@ -327,7 +326,6 @@ body.compact .store-head{height:50px;}
 .histtop h2{font-size:24px;}
 .histtop .btn{flex:none;width:auto;padding:9px 14px;font-size:14.5px;}
 .histrow .hm{font-size:13px;color:var(--faint);white-space:nowrap;}
-.histrow .hp{width:22px;text-align:center;color:var(--soft);font-weight:600;}
 .histrow.due .hm{color:var(--warn);font-weight:600;}
 /* four tabs need to fit */
 .tabs{overflow-x:auto;scrollbar-width:none;}
@@ -780,7 +778,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 43 · 4 Dec 2026</p>
+  <p class="buildstamp">Build 44 · 4 Dec 2026</p>
 </div>
 
 <script>
@@ -789,7 +787,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=43, BUILD_KEY='shop-build-n';
+const BUILD_N=44, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -815,7 +813,6 @@ const TICK='<svg viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="3.2
 const CARET='<svg class="caret" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l5 5 5-5"/></svg>';
 const PARK='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="4.2" width="14.8" height="3.6" rx="1"/><path d="M4.2 7.8v7a1.4 1.4 0 0 0 1.4 1.4h8.8a1.4 1.4 0 0 0 1.4-1.4v-7"/><path d="M8.2 11h3.6"/></svg>';
 const CART='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 3.2h2.3l2 9.3h8.4l1.7-6.6H5.3"/><circle cx="7.6" cy="15.9" r="1.25" fill="currentColor" stroke="none"/><circle cx="14" cy="15.9" r="1.25" fill="currentColor" stroke="none"/></svg>';
-const EYE='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 10S4.7 4.8 10 4.8 18.2 10 18.2 10 15.3 15.2 10 15.2 1.8 10 1.8 10z"/><circle cx="10" cy="10" r="2.2"/></svg>';
 const UPI='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l5-5 5 5"/></svg>';
 const DNI='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.5l5 5 5-5"/></svg>';
 const TRASH='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h13M8 5.5V3.8h4v1.7M5.5 5.5l.8 10a1.3 1.3 0 0 0 1.3 1.2h4.8a1.3 1.3 0 0 0 1.3-1.2l.8-10"/></svg>';
@@ -1269,7 +1266,6 @@ function log(kind,detail){
   const e={t:Math.max(Date.now(),last),k:kind,d:detail===undefined?'':String(detail)};   // the record never runs backwards
   actlog.push(e);
   if(actlog.length>LOG_MAX+300){ const drop=actlog.length-LOG_MAX; actlog=actlog.slice(drop); logBase+=drop; }
-  cloudLog(e);
   clearTimeout(logT);                       /* a burst of taps is one write */
   logT=setTimeout(flushLog,1500);
 }
@@ -1348,7 +1344,7 @@ document.addEventListener('visibilitychange',()=>{
     clearTimeout(awayVoiceT);
     awayVoiceT=setTimeout(()=>{ if(document.hidden&&voiceOn) voiceClose('the app was put away'); },BLIP);
     if(awayAt-openedAt>BLIP&&awayAt-leftAt>BLIP){ log('app','left after '+secs(awayAt-openedAt)); leftAt=awayAt; }
-    flushLog(); sendLogBatch();
+    flushLog();
     if(sendDue()) sendLog(false,true);
   } else {
     const gone=Date.now()-awayAt;
@@ -1364,7 +1360,7 @@ document.addEventListener('visibilitychange',()=>{
 addEventListener('pagehide',()=>{
   const now=Date.now();
   if(now-leftAt>BLIP&&now-openedAt>BLIP){ log('app','closed after '+secs(now-openedAt)); leftAt=now; }
-  flushLog(); sendLogBatch();
+  flushLog();
 });
 addEventListener('online',()=>log('net','back online'));
 addEventListener('offline',()=>log('net','went offline'));
@@ -1847,38 +1843,11 @@ const FIREBASE={
   messagingSenderId:"333207859905",
   appId:"1:333207859905:web:bf9e234cf6ce50fa3b5a40"
 };
-const CLOUD_PATH='lists/main', LOG_PATH='logs';
+const CLOUD_PATH='lists/main';
 let cloudRef=null, cloudState='off', cloudSeen=0, pushT=null;
 let cloudLive=false;     // true once the cloud's current copy has been read since (re)connecting
 let cloudDirty=false;    // something changed here that the cloud hasn't been sent yet
 let unsyncedFrom=0;      // above zero: this device has never heard from the cloud (see load)
-const MIRROR_LOG=false;  // the log is not copied to Firebase while that database is open to anyone
-
-/* The log goes to its own node with push(), which appends one child without
-   rewriting its siblings. The app never reads this node back, so it costs a
-   few hundred bytes every few seconds and nothing else. */
-let logRef=null, logQ=[], logPushT=null, logSentAt=0, cloudLogState='local only';
-function sendLogBatch(){
-  clearTimeout(logPushT); logPushT=null;
-  const batch=logQ.splice(0);
-  if(!logRef||!batch.length) return;
-  logSentAt=Date.now();
-  let p=0;
-  logRef.push({dev:devId,t0:batch[0].t,rows:batch.map(x=>{const d=x.t-p;p=x.t;return [d,x.k,x.d];})})
-    .then(()=>{ cloudLogState='mirrored'; })
-    .catch(err=>{ cloudLogState='refused — the logs rule is missing in Firebase';
-      logRef=null; console.warn('cloud log failed:',err&&err.message); });
-}
-function cloudLog(e){
-  if(!logRef) return;
-  logQ.push(e);
-  /* quiet moment, or 20 seconds of steady tapping — whichever comes first,
-     so a long shop doesn't keep resetting the timer and never send */
-  if(Date.now()-logSentAt>20000) return sendLogBatch();
-  clearTimeout(logPushT);
-  logPushT=setTimeout(sendLogBatch,6000);
-}
-
 let syncShownAt=Date.now(), syncDownAt=0, syncGraceT=null;
 function cloudSay(s){
   const was=cloudState;
@@ -1910,7 +1879,6 @@ function cloudStart(){
     if(typeof firebase==='undefined'){ cloudSay('off'); return; }
     firebase.initializeApp(FIREBASE);
     cloudRef=firebase.database().ref(CLOUD_PATH);
-    if(MIRROR_LOG){ logRef=firebase.database().ref(LOG_PATH+'/'+(devId||'unknown')); cloudLogState='mirroring…'; }
 
     /* On every (re)connection the cloud's current copy is fetched and combined
        with this device's before anything is written. Writing first — which is
@@ -2328,10 +2296,6 @@ function cadence(name){
   const d=(sum/(t.length-1))/86400000;
   return d>=1?d:null;                    // ticked twice in a day is a slip of the thumb, not a rhythm
 }
-const daysSince=name=>{
-  const t=bought[norm(name)];
-  return t&&t.length?(Date.now()-t[t.length-1])/86400000:null;
-};
 
 function flip(id,row,inCart,sid){
   const go=()=>{const it=items.find(x=>x.id===id); it.done=!it.done; it.fresh=false;
