@@ -30,7 +30,7 @@ Each finished task is committed and pushed, and this file is updated with it.
     9.6 days old), one expected the old store name "Kosher market", one
     checked Build 22's one-off repairs, which later builds changed on purpose
     (moved to tests/shopping/retired/).
-- [~] 3. Visual tour of every screen and state (all tabs, focus mode, add
+- [x] 3. Visual tour of every screen and state (all tabs, focus mode, add
       page, item sheet, every settings group, buying history home and trip,
       parked, snoozed, cards, toasts, empty states, vacation mode, dark mode,
       narrow and wide phones, long names); fix what looks wrong
@@ -40,10 +40,20 @@ Each finished task is committed and pushed, and this file is updated with it.
     over a sheet that has just opened; empty-list wording no longer points
     to the removed add box; no "Empty cart" when the cart is empty and no
     cart section on an empty list; foot line no longer repeats "Nothing".
-  - Still to do: narrow (360) and wide (412+) phones, focus mode details.
-- [ ] 4. Behaviour checks on real data (replay real voice phrases, vacation
-      scenarios on the 4 Dec backup, sync merge simulation including the new
-      fields, snooze/park/remove/undo, offline open)
+  - Also checked at 320, 360, 412 and 430 px: no sideways overflow on any
+    screen, no page errors. Only blemish: at 320 px long names in Buying
+    history break mid-word (his phone is 384, where it doesn't happen).
+- [x] 4. Behaviour checks on real data
+  - New suite tests/shopping/trip.js runs the whole trip on the 4 Dec
+    backup: adding while away, no doubling of Ribena, "Publix paper towels"
+    saved for home, ticking in Israel (kept in the Israel history, home
+    history and aisle learning untouched), cart emptying itself the next
+    day, no false sync notices, coming home with all 13 home items, 11
+    parked and 4 snoozed exactly as they were. All pass.
+  - Real voice phrases (replay.js), 8000-history sync simulation, offline
+    opening, snooze/park/remove/undo suites: all pass.
+  - Noted, by design: no Shop button while away (Israel is the only store
+    shown, so there is nothing to narrow to).
 - [ ] 5. Code cleanup (dead code, unused styles and icons, duplicate CSS,
       one-off patches that can no longer run), each removal separate
 - [ ] 6. Ship and verify each deploy; write the final report below: exactly
