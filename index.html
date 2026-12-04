@@ -780,7 +780,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 41 · 30 Nov 2026</p>
+  <p class="buildstamp">Build 42 · 4 Dec 2026</p>
 </div>
 
 <script>
@@ -789,7 +789,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=41, BUILD_KEY='shop-build-n';
+const BUILD_N=42, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -1357,6 +1357,8 @@ document.addEventListener('visibilitychange',()=>{
     if(voiceOn) voiceClose('the app was put away');  // (the timer above doesn't run while the phone has the app frozen)
     log('app','back after '+secs(gone)+' away');
     openedAt=Date.now(); syncGrace();
+    /* coming back from the background is an open too: send what's waiting */
+    setTimeout(()=>{ if(!document.hidden&&sendDue()) sendLog(false,false); },2500);
   }
 });
 addEventListener('pagehide',()=>{
@@ -1421,7 +1423,7 @@ let ghTok='', ghRepo='Eli-Meyer42/shopping-logs', ghAuto=false, ghState='Not set
 /* n: number of the next log entry to send · okAt/fails/err: how sending is going
    snapDay/snapAt: the last backup · expires: when GitHub says the token runs out */
 let ghMeta={n:0,okAt:0,fails:0,err:'',snapDay:'',snapAt:0,expires:''};
-let ghBusy=false, snapBusy=false;
+let ghBusy=false, ghBusyAt=0, snapBusy=false;
 const saveMeta=()=>{ try{ return STORE.set(GH_META_KEY,JSON.stringify(ghMeta)); }catch(e){} };
 
 async function loadGh(){
@@ -1481,8 +1483,11 @@ function ghPaint(){ if($('ghstate')) $('ghstate').textContent=ghState;
 
 /* one write to the repo; also notes when GitHub says the token will expire */
 function ghPut(path,obj,msg,keepalive){
+  /* an upload that hangs (the phone dropped the connection mid-way) is given
+     up on after 30 seconds, so it can't hold every later send behind it */
+  let ctl=null; try{ if(!keepalive){ ctl=new AbortController(); setTimeout(()=>ctl.abort(),30000); } }catch(e){}
   return fetch('https://api.github.com/repos/'+ghRepo+'/contents/'+path,{
-    method:'PUT', keepalive:!!keepalive,
+    method:'PUT', keepalive:!!keepalive, signal:ctl?ctl.signal:undefined,
     headers:{Authorization:'Bearer '+ghTok,Accept:'application/vnd.github+json'},
     body:JSON.stringify({message:msg,content:b64(JSON.stringify(obj))})
   }).then(r=>{ try{ const x=r.headers.get('github-authentication-token-expiration'); if(x) ghMeta.expires=x; }catch(e){} return r; });
@@ -1501,7 +1506,7 @@ const whyNot=st=>st+(st===404?' — repo name wrong, or the token can’t see it
 async function sendLog(manual,keepalive){
   if(STALE) return;
   if(!ghTok){ if(manual) flash('Paste a GitHub token in settings first.'); return; }
-  if(ghBusy){ if(manual) flash('Already sending.'); return; }
+  if(ghBusy&&Date.now()-ghBusyAt<45000){ if(manual) flash('Already sending.'); return; }
   const lost=Math.max(0,logBase-ghMeta.n);          // dropped off the end of the log before they could be sent
   const from=Math.max(ghMeta.n,logBase);
   const batch=actlog.slice(from-logBase,from-logBase+(keepalive?350:4000));
@@ -1519,12 +1524,12 @@ async function sendLog(manual,keepalive){
     taught:Object.keys(learned).length, boughtKinds:Object.keys(bought).length,
     entries:batch.map(e=>[e.t,e.k,e.d])
   };
-  ghBusy=true; ghState='Sending '+batch.length+'…'; ghPaint();
+  ghBusy=true; ghBusyAt=Date.now(); ghState='Sending '+batch.length+'…'; ghPaint();
   let again=false;
   try{
     const r=await ghPut(path,body,'log: entries '+from+'–'+to+' from '+devId,keepalive);
     if(r.ok){
-      ghMeta.n=to+1; ghMeta.lastT=batch[batch.length-1].t; ghWorked();
+      ghMeta.n=to+1; ghMeta.lastT=batch[batch.length-1].t; ghMeta.logAt=Date.now(); ghWorked();
       log('send','entries #'+from+'–#'+to+(lost?' ('+lost+' older ones were lost before sending)':''));
       again=more&&!keepalive;
       if(manual&&!again) flash('Sent. Claude can read it now.');
@@ -1560,7 +1565,11 @@ async function sendLog(manual,keepalive){
   ghSummary(); ghPaint();
 }
 /* is there enough waiting, or has it been long enough, to be worth a send? */
-const sendDue=()=>{ const w=unsent().length; return ghAuto&&ghTok&&w&&(w>=120||Date.now()-(ghMeta.okAt||0)>20*60*1000); };
+/* Due when enough has piled up, or the last *history* send was a while ago.
+   (It used to be "anything reached GitHub", and the daily backup — which goes
+   the moment the app connects — then held the history back every first open
+   of the day. On a trip, with one or two opens a day, nothing was sent.) */
+const sendDue=()=>{ const w=unsent().length; return ghAuto&&ghTok&&w&&(w>=120||Date.now()-(ghMeta.logAt||0)>20*60*1000); };
 
 /* A dated copy of the whole list. One a day, taken the first time the app is
    opened that day (so it is the list as the previous day left it), plus one
@@ -1649,6 +1658,8 @@ function health(){
       m='History and backups are not reaching GitHub: '+ghMeta.err+'. Settings → History and backups → paste a new token.';
     else if(ghMeta.fails>=3&&ghMeta.okAt&&Date.now()-ghMeta.okAt>3*86400000)
       m='History and backups have not reached GitHub since '+when(ghMeta.okAt)+'.';
+    else if(ghAuto&&ghTok&&unsent().length&&unsent()[0].t<Date.now()-2*86400000&&Date.now()-(ghMeta.logAt||ghMeta.okAt||0)>2*86400000)
+      m='The activity history hasn’t reached GitHub for '+Math.round((Date.now()-unsent()[0].t)/86400000)+' days. Open Settings › History and backups and tap “Send history now”.';
     else if(ghMeta.n&&logBase+actlog.length<ghMeta.n)
       m='The activity log on this phone is out of step with what was sent. Reopen the app; if this stays, tell Claude.';
     const x=ghMeta.expires?Date.parse(ghMeta.expires.replace(' UTC','Z').replace(' ','T')):NaN;
@@ -1913,6 +1924,7 @@ function cloudStart(){
         cloudLive=true;
         if(cloudDirty) cloudPush();
         dailyBackup();                               // now that this device and the cloud agree
+        if(sendDue()) sendLog(false,false);          // and the history with it
         if(!unsyncedFrom) autoCart();
       }).catch(e=>{ cloudSay('error'); log('sync','could not read the cloud: '+(e&&e.message||e)); });
     });

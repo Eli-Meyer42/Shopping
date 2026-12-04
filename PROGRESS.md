@@ -10,16 +10,18 @@ Each finished task is committed and pushed, and this file is updated with it.
 
 ## Tasks
 
-- [ ] 1. Fix history not reaching GitHub on the trip
-  - Cause found: the "is a history send due?" rule waited 20 minutes after
+- [x] 1. Fix history not reaching GitHub on the trip — Build 42
+  - Cause: the "is a history send due?" rule waited 20 minutes after
     *anything* reached GitHub, and the daily backup (sent the moment the app
     connects) counted, so the first open of each day skipped the history.
     No history has arrived since 30 Nov; backups have.
-  - Fix written (uncommitted at the time of writing): own clock for history
-    sends, send after cloud catch-up and on return from background, 30s
-    timeout on uploads, stuck-send watchdog, main-screen warning after 2 days.
-  - Test `b42.js`: 3 of 4 checks pass; "returning from background sends"
-    still fails, to investigate before committing.
+  - Fix: history has its own clock; it is sent right after the app catches up
+    with the cloud (with the backup) and on returning from the background;
+    uploads give up after 30 s; a send stuck over 45 s no longer blocks the
+    next; the main screen warns if history hasn't arrived for 2 days.
+  - Tests: b42.js (new, 7 checks, fails on Build 41, passes on 42); hist.js
+    updated (one more upload at opening is expected; expiry date no longer
+    hard-coded in the past).
 - [ ] 2. Run every test suite and triage failures (separate real bugs from
       tests of retired behaviour; update or retire stale tests)
 - [ ] 3. Visual tour of every screen and state (all tabs, focus mode, add
