@@ -780,7 +780,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 42 · 4 Dec 2026</p>
+  <p class="buildstamp">Build 43 · 4 Dec 2026</p>
 </div>
 
 <script>
@@ -789,7 +789,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=42, BUILD_KEY='shop-build-n';
+const BUILD_N=43, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -2239,7 +2239,8 @@ function removeItem(it,how){
 }
 function footIdle(){
   const n=items.filter(i=>live(i)).length;
-  $('foot').textContent=tab==='parked'?(n?n+' parked for later':'Nothing parked'):tab==='history'?'':(n?n+' left to buy':'Nothing left here');
+  const inCart=items.some(i=>i.done&&inTab(i)&&inFocus(i));
+  $('foot').textContent=tab==='parked'?(n?n+' parked for later':''):tab==='history'?'':(n?n+' left to buy':inCart?'Everything’s in the cart':'');
 }
 
 /* a number he gave: solid. A guess from its neighbours: dashed, with a question mark. */
@@ -2488,7 +2489,7 @@ function draw(){
     host.innerHTML='<p class="hint" style="margin-top:22px">'+(unsyncedFrom
       ? (cloudState==='live'||cloudState==='saving'?'Getting your list\u2026'
          :'Waiting for a connection to fetch your list. Anything you add now is kept and joins it.')
-      : 'Nothing on the list. Import the note or add something below.')+'</p>';
+      : (awayId()?'Nothing on the '+esc(store(awayId()).name)+' list yet. Tap “Add or say an item” to add something.':'Nothing on the list. Tap “Add or say an item” to add something.'))+'</p>';
   drawSnoozed(host);
   drawTail();
 }
@@ -2803,7 +2804,7 @@ function drawReview(box,q){
        is a place. */
     const it=items.find(i=>i.id===q.id), here=it&&listOf(it)==='errand'?'errand':'grocery', other=here==='errand'?'grocery':'errand';
     why='Added, but not sure'; text='“'+esc(q.name)+'” — where does it go?<span class="ev">It’s on '+listName(here)+' for now, though '+esc(q.why)+'.</span>';
-    a=[listName(here)+' ✓',()=>reviewKeep(q)]; b=['Take it off',()=>reviewRemove(q)];
+    a=[listName(here)+'\u00a0✓',()=>reviewKeep(q)]; b=['Take it off',()=>reviewRemove(q)];
     c=[listName(other),()=>reviewRefile(q,other)];
   } else if(q.kind==='near'){
     why='Very similar'; text='“'+esc(q.name)+'” is a lot like “'+esc(q.oname)+'”, which was already on the list.<span class="ev">Both are on it for now.</span>';
@@ -2970,7 +2971,7 @@ function fixUps22(){
 /* plain-English readout of the conclusions, for settings and the log export */
 function brainText(){
   const out=[];
-  if(brain.nap) out.push('Snoozed items: I first ask again after '+brain.nap.small+' days for “not yet” and '+brain.nap.long+' days for “not for a while”, each wait half as long again as the last.');
+  if(brain.nap) out.push('Snoozed items: I first ask again after '+Math.round(brain.nap.small)+' days for “not yet” and '+Math.round(brain.nap.long)+' days for “not for a while”, each wait half as long again as the last.');
   stores.forEach(s=>{
     const p=brain.pairs[s.id]; if(!p) return;
     const top=Object.entries(p).filter(([,n])=>n>=MIN_EV).sort((a,b)=>b[1]-a[1]).slice(0,6);
@@ -3116,6 +3117,9 @@ function drawTail(){
   const shopping=tab==='grocery'||tab==='errand';
   $('cartsec').style.display=shopping?'':'none';        // nothing is bought from Parked or from the history
   const done=items.filter(i=>i.done&&inTab(i)&&inFocus(i)), cart=$('cart'); cart.innerHTML='';
+  const toBuy=items.some(i=>live(i));
+  if(shopping&&!done.length&&!toBuy) $('cartsec').style.display='none';   // an empty list has no cart to speak of
+  $('clear-cart').style.display=done.length?'':'none';
   if(!done.length) cart.innerHTML='<p class="hint">Tap an item to drop it in here.</p>';
   else done.forEach(it=>cart.appendChild(makeRow(it,true)));
   $('tally').textContent=done.length?done.length+' in cart':'';
@@ -3374,7 +3378,7 @@ $('den-c').addEventListener('click',()=>{compact=true;document.body.classList.ad
 $('den-r').addEventListener('click',()=>{compact=false;document.body.classList.remove('compact');log('density','roomy');drawRoute();save();});
 
 /* ---------- sheets ---------- */
-function show(id){closeSheets(true);$('scrim').classList.add('on');$(id).classList.add('on');}
+function show(id){closeSheets(true);$('toast').classList.remove('on');$('scrim').classList.add('on');$(id).classList.add('on');}
 function openFocusPick(){
   const o=$('pick-opts'); o.innerHTML='';
   stores.forEach(s=>{
@@ -3509,7 +3513,7 @@ function vacPaint(){
     '. Only '+st.name+' is shown; your lists at home are hidden until you end it. New items go to '+st.name+
     '. Say a store first (“Publix eggs”) to add something for home — it is saved, out of sight.';
   const b=$('vacbar'); b.style.display=on&&!focusOn()?'flex':'none';
-  if(on){ b.style.setProperty('--vac',st.color); b.innerHTML=PLANE+'Vacation mode · '+esc(st.name)+' only — home lists hidden'; }
+  if(on){ b.style.setProperty('--vac',st.color); b.innerHTML=PLANE+'Vacation mode · only '+esc(st.name)+' is shown'; }
 }
 $('vacbar').addEventListener('click',()=>{ openSettings(); $('vac-grp').open=true; });
 $('vac-start').addEventListener('click',()=>{ vacationOn($('vac-place').value); closeSheets(); });
