@@ -63,9 +63,54 @@ Each finished task is committed and pushed, and this file is updated with it.
     old colour palette under the new look (merging them would rewrite most
     of the styles for no visible change).
   - All 28 suites pass (one test updated for Build 43's non-breaking space).
-- [ ] 6. Ship and verify each deploy; write the final report below: exactly
-      what changed, and how to undo each change
+- [x] 6. Ship and verify each deploy; write the final report below
 
 ## Final report
 
-(written when task 6 is done)
+Three builds went live today (42, 43, 44); GitHub confirmed each deploy.
+Every change is its own commit, so any one can be undone on its own by
+reverting that commit. Ask Claude to "undo Build 43" (for example).
+
+### Build 42 — history sending (commit a98ba56)
+- Bug: the activity history had not reached GitHub since 30 Nov; only the
+  daily backups had. The rule for sending history waited 20 minutes after
+  *anything* reached GitHub, and the backup always went first when the app
+  connected, so each day's first open skipped the history.
+- Changed: history keeps its own send time; it is sent right after the app
+  catches up with the cloud and when returning to the app from the
+  background; an upload gives up after 30 s; a send stuck for 45 s no
+  longer blocks later ones; a bar on the main screen says so if history
+  hasn't reached GitHub for 2 days.
+- Nothing is lost: the entries since 30 Nov are still on the phone and go
+  up the next time the app is opened.
+
+### Build 43 — display fixes from a full screen review (commit 852b2e6)
+- Vacation bar fits on one line ("Vacation mode · only Israel is shown").
+- On question cards the ✓ stays beside "Groceries" instead of wrapping.
+- "What it's learned" shows whole days (was "8.84 days").
+- Opening a sheet clears any message sitting on top of it.
+- The empty list says "Tap “Add or say an item”" (it pointed to an add box
+  that was removed in Build 30), and while away names the trip's list.
+- No "Empty cart" button when the cart is empty; no cart section at all on
+  an empty list; the foot line no longer repeats "Nothing…".
+
+### Build 44 — cleanup (commit 968aed5)
+- Removed code that did nothing: the switched-off copy of the log to
+  Firebase, an unused icon, an unused helper, two unused CSS rules.
+
+### Tests (private repo Eli-Meyer42/shopping-logs, folder tests/)
+- 28 suites now live there with a runner (run-all.sh), so they survive
+  between sessions. New: trip.js (the whole trip on the 4 Dec backup) and
+  b42.js (the history-sending bug). Four old tests updated for deliberate
+  changes; b22 retired (it checked Build 22's one-off repairs).
+- Final run on Build 44: 28 of 28 pass.
+
+### Checked and left alone
+- Every screen at 320, 360, 384, 412 and 430 px: nothing overflows, no
+  page errors.
+- No Shop button while away: by design, Israel is the only store shown.
+- The app has no dark mode; it is always light, consistently.
+- Kept the one-off repairs (useful if an old backup is ever restored) and
+  the old palette underneath the new look (merging is a big rewrite for no
+  visible change).
+- At 320 px only, long names in Buying history break mid-word.
