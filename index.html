@@ -295,6 +295,13 @@ body.compact .store-head{height:50px;}
 .nap svg,.move svg,.rowbtn svg{width:17px;height:17px;}
 .nap:active,.move:active,.rowbtn:active{background:var(--line);}
 .trash{color:var(--warn);}
+/* a general word ("Veggies") shows the particular things under it as chips */
+.row.picks{flex-wrap:wrap;}
+.pick{flex:0 0 100%;display:flex;flex-wrap:wrap;gap:6px;padding:0 0 11px 34px;}
+.pchip{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;
+  padding:6px 11px;font:inherit;font-size:13.5px;line-height:1.1;}
+.pchip:active{background:var(--line);}
+.pchip.got{background:#EEF5EF;border-color:#CFE3D3;color:#3E7A50;}
 
 /* putting a store's aisles in walking order: asked for, not always on show */
 .arrange{display:block;margin:8px 0 0 16px;padding:8px 0;border:none;background:none;font:inherit;
@@ -780,7 +787,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 46 · 15 Dec 2026</p>
+  <p class="buildstamp">Build 47 · 15 Dec 2026</p>
 </div>
 
 <script>
@@ -789,7 +796,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=46, BUILD_KEY='shop-build-n';
+const BUILD_N=47, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -2275,6 +2282,7 @@ function makeRow(it,inCart,sid,flat){
     x.addEventListener('click',e=>{ e.stopPropagation(); removeItem(it,'from the row'); });
     row.appendChild(x);
   }
+  if(!inCart){ const pk=pickChips(it,sid); if(pk){ row.classList.add('picks'); row.appendChild(pk); } }
   if(inCart){
     const m=document.createElement('button');
     m.className='move'; m.innerHTML=MOVE; m.setAttribute('aria-label','Move '+it.name);
@@ -2282,6 +2290,53 @@ function makeRow(it,inCart,sid,flat){
     row.appendChild(m);
   }
   return row;
+}
+/* "Veggies", "fruit", "snacks": said as one thing, meaning a few. Under it on
+   the list sit the particular ones, what he actually buys first, then common
+   ones; a tap is "I got that" — bought, into the cart, with Undo. */
+const GENERIC={veggies:'veg',veggie:'veg',vegetables:'veg',vegetable:'veg',veg:'veg',veggy:'veg',
+  fruit:'fruit',fruits:'fruit',snacks:'snack',snack:'snack',
+  'cleaning stuff':'clean','cleaning supplies':'clean','cleaning products':'clean'};
+const PICKS={
+  veg:['tomatoes','cucumbers','peppers','onions','lettuce','carrots','zucchini','broccoli','mushrooms','potatoes','spinach','sweet potatoes','celery','cauliflower','green beans','eggplant','cabbage','scallions'],
+  fruit:['bananas','apples','grapes','strawberries','blueberries','clementines','oranges','pears','mango','watermelon','peaches','pineapple','lemons'],
+  snack:['chips','bamba','pretzels','popcorn','crackers','granola bars','cookies','rice cakes'],
+  clean:['paper towels','dish soap','sponges','laundry detergent','trash bags','toilet paper','bleach','windex']};
+const PICK_CAT={veg:'Produce',fruit:'Produce',snack:'Snacks',clean:'Household'};
+const pickKind=name=>GENERIC[norm(name)]||null;
+function pickList(kind){
+  const base=PICKS[kind], fruitK=new Set(PICKS.fruit.map(key)), vegK=new Set(PICKS.veg.map(key));
+  const fits=k=>{ const kk=key(k);
+    if(kind==='veg') return vegK.has(kk)||(!fruitK.has(kk)&&classify(k)[1]==='Produce');
+    if(kind==='fruit') return fruitK.has(kk);
+    return base.some(b=>key(b)===kk)||classify(k)[1]===PICK_CAT[kind]; };
+  const mine=Object.keys(bought).filter(k=>!GENERIC[k]&&fits(k))
+    .sort((a,b)=>bought[b].length-bought[a].length||bought[b][bought[b].length-1]-bought[a][bought[a].length-1]);
+  const out=[], seen=new Set();
+  mine.concat(base).forEach(n=>{ const kk=key(n); if(!seen.has(kk)){ seen.add(kk); out.push(n); } });
+  return out;
+}
+function pickChips(it,sid){
+  const kind=pickKind(it.name); if(!kind) return null;
+  /* already on the list, as itself or something more particular ("Red peppers" covers Peppers) */
+  const listed=items.filter(i=>!i.done&&i!==it).map(i=>key(i.name).split(' '));
+  const onList={has:k=>{ const w=k.split(' '); return listed.some(l=>w.every(x=>l.indexOf(x)>=0)); }};
+  const inCart=new Set(items.filter(i=>i.done).map(i=>key(i.name)));
+  const names=pickList(kind).filter(n=>!onList.has(key(n))).slice(0,9);
+  const box=document.createElement('div'); box.className='pick';
+  names.forEach(n=>{
+    const c=document.createElement('button'); const got=inCart.has(key(n));
+    c.className='pchip'+(got?' got':''); c.textContent=(got?'✓ ':'')+cap(n);
+    c.setAttribute('aria-label',(got?'in the cart: ':'got: ')+n+' (under '+it.name+')');
+    c.addEventListener('click',e=>{
+      e.stopPropagation(); if(got) return;
+      const d=gotOne(n,sid||it.stores[0],null,'chip under '+it.name);
+      draw(); save();
+      flash('Bought: '+d.it.name+'.',()=>gotUndo([d]));
+    });
+    box.appendChild(c);
+  });
+  return box;
 }
 function markBought(name){
   const k=norm(name); (bought[k]=bought[k]||[]).push(Date.now());
