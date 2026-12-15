@@ -780,7 +780,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 45 · 15 Dec 2026</p>
+  <p class="buildstamp">Build 46 · 15 Dec 2026</p>
 </div>
 
 <script>
@@ -789,7 +789,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=45, BUILD_KEY='shop-build-n';
+const BUILD_N=46, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -3729,7 +3729,7 @@ $('v-text').addEventListener('input',()=>{ if(voiceOn){ clearTimeout(quietT); } 
 /* the cursor in the box means he is typing: the mic goes off rather than listening to the room */
 $('v-text').addEventListener('focus',()=>{ if(voiceOn&&!micOff) micPause('typing'); });
 function voiceOpen(){
-  voiceOn=true; spoke=0; micOff=false;
+  voiceOn=true; spoke=0; micOff=false; micRetried=false;
   addToParked=tab==='parked';
   $('v-log').innerHTML='';
   $('v-heard').textContent=''; $('v-text').value='';
@@ -3772,7 +3772,7 @@ function looseNote(t,typed){
   log('note-start',JSON.stringify(t)+' (not announced: a sentence, so a note)');
 }
 let noteBuf=null, noteEl=null;      // the note being dictated, and its row on screen
-let micOff=false;
+let micOff=false, micRetried=false;
 function micPause(why){
   if(!voiceOn||micOff) return;
   micOff=true; clearTimeout(restartT); clearTimeout(quietT);
@@ -3829,13 +3829,21 @@ function listen(){
     $('v-heard').textContent=(done||partial).trim();
     if((done||partial).trim()) quiet();
     if(done.trim()) heard(done.trim());
+    micRetried=false;
   };
   rec.onspeechstart=()=>quiet();
   rec.onerror=ev=>{
     if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){
-      voiceOn=false;
-      $('v-pulse').className='vpulse idle';
-      $('v-hint').textContent='Microphone blocked. Allow it in the padlock menu, then try again.';
+      /* Android takes the mic away as the app is put away, and can refuse it
+         for a moment as the app comes back. Neither means it is blocked: put
+         away, the mic simply closes as usual; coming back, it tries again by
+         itself. Only refused twice running, on screen, is it worth a word. */
+      log('voice-error',ev.error+(document.hidden?' (the app was being put away)':micRetried?' (again)':' (trying again)'));
+      if(document.hidden) return;
+      if(!micRetried){ micRetried=true; micPause('mic refused; trying again');
+        setTimeout(()=>{ if(voiceOn&&micOff&&!document.hidden) micResume(); },700); return; }
+      micPause('mic refused twice');
+      $('v-hint').textContent='The phone didn’t give the app the mic. Tap the mic to try again — if it keeps happening, allow it in the padlock menu.';
       return;
     }
     /* 'aborted' from our own restart and 'no-speech' during a pause are how
@@ -3847,7 +3855,7 @@ function listen(){
     if(ev.error==='aborted'||ev.error==='network') return;
     $('v-hint').textContent='Voice error: '+ev.error;
   };
-  rec.onend=()=>{ if(voiceOn&&!micOff){ clearTimeout(restartT); restartT=setTimeout(listen,160); } };
+  rec.onend=()=>{ if(voiceOn&&!micOff&&!document.hidden){ clearTimeout(restartT); restartT=setTimeout(listen,160); } };
   try{ rec.start(); }
   catch(e){ clearTimeout(restartT); restartT=setTimeout(listen,320); }
 }
