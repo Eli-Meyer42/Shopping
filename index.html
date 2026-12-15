@@ -407,6 +407,8 @@ body.compact .store-head{height:50px;}
 /* something it heard but didn't add — tap to add it after all */
 .vitem.held{border-style:dashed;color:var(--soft);cursor:pointer;}
 .vitem.held .where{color:var(--accent);font-weight:600;}
+.vitem.got{background:#EEF5EF;border-color:#CFE3D3;}
+.vitem.got .where{color:#3E7A50;font-weight:600;}
 /* a note can run long: let it wrap, with the label underneath */
 .vitem.note{display:block;line-height:1.4;}
 .vitem.note .where{display:block;margin:5px 0 0;text-align:left;}
@@ -778,7 +780,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 44 · 4 Dec 2026</p>
+  <p class="buildstamp">Build 45 · 15 Dec 2026</p>
 </div>
 
 <script>
@@ -787,7 +789,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=44, BUILD_KEY='shop-build-n';
+const BUILD_N=45, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -2849,7 +2851,24 @@ function contentFixes(){
   if(!patches.fix29){ patches.fix29=1; fixUps29(); ran=true; }
   if(!patches.fix31){ patches.fix31=1; fixUps31(); ran=true; }
   if(!patches.fix33){ patches.fix33=1; fixUps33(); ran=true; }
+  if(!patches.fix45){ patches.fix45=1; fixUps45(); ran=true; }
   return ran;
+}
+function fixUps45(){
+  /* Build 44 took "I got salsa in aisle four" as the name of a new item:
+     those become what was meant, bought that day, with their aisle number */
+  const junk=items.filter(i=>!i.done&&/^(i\s+)?(got|god)\s/.test(norm(i.name)));
+  if(!junk.length) return;
+  const fixed=[];
+  junk.forEach(j=>{
+    const sid=j.stores[0], n=aisleNo[noKey(sid,j.name)]||null;
+    items=items.filter(i=>i!==j);
+    const g=gotSaid(j.name);
+    if(!g){ log('tidy','took “'+j.name+'” off: a spoken sentence, not an item'); return; }
+    g.bases.forEach(b=>{ const d=gotOne(b,sid,n,'repair of “'+j.name+'”',j.at); fixed.push(d.it.name); });
+  });
+  log('tidy','turned '+junk.length+' “I got …” item(s) into what was bought: '+fixed.join(', '));
+  if(fixed.length) setTimeout(()=>flash('Fixed '+junk.length+' “I got …” item'+(junk.length===1?'':'s')+' from your last shop: '+fixed.join(', ')+' marked bought.'),1800);
 }
 function fixUps33(){
   const junk=items.filter(i=>!i.done&&norm(i.name)==='shop and');
@@ -4037,6 +4056,73 @@ function aisleBySaying(a){
   $('v-heard').textContent='';
   setAisle(it,sid,a.n,'said: '+JSON.stringify(a.raw));
 }
+/* "I got celery", "I got avocado and cucumber", "got salsa in aisle four",
+   "I bought milk at Costco": bought already, said in the shop. Each thing is
+   ticked off if it is on the list, or added straight to the cart if it isn't,
+   and both are said plainly, with Undo. Anything long that doesn't come apart
+   into known things is left for the rest of the voice rules (a note, say). */
+const GOT=/^(?:(?:and|also|ok|okay|so)\s+)?(?:i\s+(?:just\s+|also\s+)?(?:got|god|grabbed|bought|picked up)|(?:just\s+)?(?:got|grabbed|bought|picked up))\s+(.+)$/i;
+const GOT_AISLE=/\s+(?:(?:is|are|was|were)\s+)?(?:(?:in|on|at|and|from)\s+)?(?:the\s+)?(?:aisle|isle|aisles|i'll)\s+(?:number\s+)?([a-z0-9]+)(?:\s+(?:at|in)\s+(.+))?$/i;
+function gotSaid(text){
+  const m=String(text).trim().replace(/[.!?]+$/,'').match(GOT); if(!m) return null;
+  let rest=m[1].trim(), n=null, sid=null;
+  const a=rest.match(GOT_AISLE);
+  if(a){
+    const w=a[1].toLowerCase(); n=/^\d{1,3}[a-z]?$/.test(w)?w:(NUMW[w]?String(NUMW[w]):null);
+    if(n){ if(a[2]){ const p=placeSaid(a[2]); if(p&&p.store) sid=p.store; } rest=rest.slice(0,a.index); }
+  }
+  const at=rest.match(/\s+(?:at|from)\s+(?:the\s+)?([a-z' ]+)$/i);
+  if(at){ const p=placeSaid(at[1]); if(p&&p.store){ sid=sid||p.store; rest=rest.slice(0,at.index); } }
+  rest=rest.replace(/^(?:the|some|a|an|my)\s+/i,'').replace(/(?:\s+(?:and|also|plus|too|now|for))+$/i,'').trim();
+  if(!rest) return null;
+  const bases=[]; rest.split(/\s*,\s*/).forEach(c=>{ if(c) bases.push(...splitSpoken(c)); });
+  /* "I got a message saying…" is talk: long, and not a list of known things */
+  if(!bases.length||(words(rest)>=LONG&&!bases.every(isKnown))) return null;
+  return {bases:bases,n:n,sid:sid,raw:text};
+}
+/* the thing on the list that a spoken name means: exact first, then one inside the other */
+function gotFind(base,pool){
+  const k=key(base), b=norm(base);
+  return pool.find(i=>key(i.name)===k)||pool.find(i=>{const x=norm(i.name);
+    return Math.min(x.length,b.length)>=4&&(x.indexOf(b)>=0||b.indexOf(x)>=0);});
+}
+function gotOne(base,sid,n,raw,when){
+  const live=items.filter(i=>!i.done), inCart=items.filter(i=>i.done);
+  let it=gotFind(base,live), how;
+  if(it) how='ticked';
+  else if((it=gotFind(base,inCart))) how='already';
+  else { addItem(cap(unmishear(norm(base))),false); it=items[items.length-1]; how='added';
+    if(sid&&it.stores.indexOf(sid)<0) it.stores=[sid]; }
+  if(how!=='already'){
+    it.done=true; it.fresh=false;
+    const t=it.stores.find(isAway);
+    if(t){ it.trip=t; markTrip(t,it.name); } else { markBought(it.name); if(when){ const k=norm(it.name); bought[k][bought[k].length-1]=when; } }
+    noteTick(it,sid||null);
+  }
+  log('got',it.name+': '+(how==='ticked'?'was on the list, ticked off':how==='added'?'wasn’t on the list, added as bought':'already in the cart')+' | from '+JSON.stringify(raw));
+  if(n) setAisle(it,sid||it.stores[0],n,'said: '+JSON.stringify(raw));
+  return {it:it,how:how};
+}
+function gotUndo(done){
+  done.forEach(d=>{
+    const it=items.find(i=>i.id===d.it.id); if(!it||d.how==='already') return;
+    if(it.trip){ unmarkTrip(it.trip,it.name); delete it.trip; } else unmarkBought(it.name);
+    if(d.how==='added') items=items.filter(i=>i!==it); else { it.done=false; noteUntick(it); }
+  });
+  log('undo','took back: '+done.map(d=>d.it.name).join(', ')); draw(); save();
+}
+function gotBySaying(g){
+  const done=g.bases.map(b=>gotOne(b,g.sid,g.n,g.raw));
+  done.forEach(d=>{
+    const row=vlog('✓ '+esc(d.it.name)+'<span class="where">'+(d.how==='ticked'?'bought — ticked off the list':
+      d.how==='added'?'bought — wasn’t on the list, added to the cart':'already in the cart')+
+      (g.n?' · aisle '+esc(g.n.toUpperCase()):'')+'</span>','got');
+  });
+  $('v-heard').textContent='';
+  setLast(null); draw(); save();
+  const did=done.filter(d=>d.how!=='already');
+  if(did.length) flash('Bought: '+did.map(d=>d.it.name+(d.how==='added'?' (added)':'')).join(', ')+'.',()=>gotUndo(did));
+}
 function placeSaid(t){
   const n=norm(t).replace(/\b(aisle|section|list|store|department)\b/g,'').replace(/\s+/g,' ').trim();
   if(!n) return null;
@@ -4102,6 +4188,7 @@ function heard(text,typed){
     quiet(); return;
   }
 
+  { const g=gotSaid(text); if(g){ gotBySaying(g); quiet(); return; } }
   { const a=aisleSaid(text); if(a){ aisleBySaying(a); quiet(); return; } }
   { const f=filingSaid(text); if(f){ fileBySaying(f); quiet(); return; } }
 
