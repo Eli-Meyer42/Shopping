@@ -421,6 +421,15 @@ body.compact .store-head{height:50px;}
 .vitem.note .where{display:block;margin:5px 0 0;text-align:left;}
 .vitem.note.live{border-color:var(--accent);}
 .vtip{margin:10px 0 0;text-align:center;font-size:13px;color:var(--faint);}
+/* Ideas: things he might want, to glance at and tap, on the mic page */
+.videas-btn{flex:none;align-self:center;margin-top:10px;border:1px solid var(--line);background:var(--surface);
+  color:var(--ink);border-radius:999px;padding:7px 16px;font:inherit;font-size:14px;font-weight:600;}
+.videas-btn[aria-expanded="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink);}
+.videas{flex:none;max-height:42vh;overflow-y:auto;margin-top:10px;padding:2px 2px 4px;}
+.videas h4{margin:10px 0 6px;font-size:13px;font-weight:600;color:var(--soft);}
+.videas h4 small{font-weight:500;color:var(--faint);}
+.videas .pick{padding:0;}
+.videas .empty{font-size:13.5px;color:var(--faint);margin:8px 0;}
 input,textarea,.btn{border-radius:14px;}
 .primary{background:var(--accent);border-color:var(--accent);}
 .opt{border-radius:14px;}
@@ -582,6 +591,8 @@ body.compact .store-head{height:52px;}
     <p class="vheard" id="v-heard"></p>
   </div>
   <div id="hunchbox"></div>
+  <button class="videas-btn" id="v-ideas-btn" aria-expanded="false">Ideas</button>
+  <div class="videas" id="v-ideas" hidden></div>
   <div class="vlog" id="v-log"></div>
   <div class="add vtype">
     <input id="v-text" placeholder="Or type it" autocomplete="off" enterkeyhint="done" aria-label="Type an item">
@@ -787,7 +798,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 47 · 15 Dec 2026</p>
+  <p class="buildstamp">Build 48 · 15 Dec 2026</p>
 </div>
 
 <script>
@@ -796,7 +807,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=47, BUILD_KEY='shop-build-n';
+const BUILD_N=48, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -2920,7 +2931,7 @@ function fixUps45(){
     items=items.filter(i=>i!==j);
     const g=gotSaid(j.name);
     if(!g){ log('tidy','took “'+j.name+'” off: a spoken sentence, not an item'); return; }
-    g.bases.forEach(b=>{ const d=gotOne(b,sid,n,'repair of “'+j.name+'”',j.at); fixed.push(d.it.name); });
+    g.bases.forEach(b=>{ const d=gotOne(b,sid,n,'repair of “'+j.name+'”',j.at); if(fixed.indexOf(d.it.name)<0) fixed.push(d.it.name); });
   });
   log('tidy','turned '+junk.length+' “I got …” item(s) into what was bought: '+fixed.join(', '));
   if(fixed.length) setTimeout(()=>flash('Fixed '+junk.length+' “I got …” item'+(junk.length===1?'':'s')+' from your last shop: '+fixed.join(', ')+' marked bought.'),1800);
@@ -3787,6 +3798,7 @@ function voiceOpen(){
   voiceOn=true; spoke=0; micOff=false; micRetried=false;
   addToParked=tab==='parked';
   $('v-log').innerHTML='';
+  ideasOpen=false; $('v-ideas-btn').setAttribute('aria-expanded','false'); drawIdeas();
   $('v-heard').textContent=''; $('v-text').value='';
   $('v-hint').textContent='Listening… say “done” when finished';
   $('voice').classList.add('on');
@@ -3853,6 +3865,7 @@ function quiet(){
     if(!voiceOn) return;
     if(noteBuf!==null){ endNote('silence'); quiet(); return; }   // close the note, keep listening
     if(document.activeElement===$('v-text')) return;             // typing, not gone quiet
+    if(ideasOpen) return;                                         // looking through Ideas, not gone quiet
     /* questions waiting: the mic goes off, the page stays, so they can be answered */
     if(held.length||hunchOn||hunch()){ micPause('silence'); return; }
     flash('Stopped listening — it went quiet.'); voiceClose('silence');
@@ -3915,6 +3928,61 @@ function listen(){
   catch(e){ clearTimeout(restartT); restartT=setTimeout(listen,320); }
 }
 
+/* Ideas, on the mic page: what is due by his own rhythm, and what he often
+   gets at the store he is in (or just often) that isn't on the list. A tap
+   adds it, the same as saying it. */
+let ideasOpen=false;
+function ideaStore(){
+  const f=focusOn(); if(f) return f;
+  if(Date.now()-(brain.trailT||0)<TRIP_GAP&&brain.trail&&brain.trail.length) return brain.trail[brain.trail.length-1].sid;
+  return null;
+}
+function ideaLists(){
+  const listed=new Set(items.filter(i=>!i.done).map(i=>key(i.name)));
+  const inCart=new Set(items.filter(i=>i.done).map(i=>key(i.name)));
+  const skip=k=>listed.has(key(k))||inCart.has(key(k))||GENERIC[k];
+  const due=[], often=[], sid=ideaStore();
+  for(const k in bought){
+    if(skip(k)) continue;
+    const t=bought[k], every=cadence(k), last=sinceLast(k);
+    if(every&&t.length>=2&&last/every>=0.8) due.push({k:k,r:last/every,every:every,last:last});
+    else { const c=classify(k);
+      if(whichList(c[0],c[1],k)==='grocery'&&(!sid||c[0].indexOf(sid)>=0)) often.push({k:k,n:t.length,t:t[t.length-1]}); }
+  }
+  due.sort((a,b)=>b.r-a.r); often.sort((a,b)=>b.n-a.n||b.t-a.t);
+  return {due:due.slice(0,12),often:often.slice(0,18),sid:sid};
+}
+function ideaChips(list,why){
+  const box=document.createElement('div'); box.className='pick';
+  list.forEach(x=>{
+    const c=document.createElement('button'); c.className='pchip'; c.textContent=cap(x.k);
+    c.setAttribute('aria-label','add '+x.k+' (idea: '+why+')');
+    c.addEventListener('click',()=>{
+      addItem(cap(x.k),true,addToParked?'parked':undefined);
+      const it=items[items.length-1];
+      log('idea','added '+it.name+' from Ideas ('+why+(x.every?', about every '+Math.round(x.every)+' days, last '+Math.round(x.last)+' days ago':', bought '+x.n+' time'+(x.n===1?'':'s'))+')');
+      vlog(esc(it.name)+'<span class="where">added from Ideas · '+esc(listName(listOf(it)))+'</span>');
+      draw(); save(); drawIdeas();
+      flash('Added '+it.name+'.',()=>{ items=items.filter(i=>i!==it); log('undo','took back '+it.name+' (from Ideas)'); draw(); save(); drawIdeas(); });
+    });
+    box.appendChild(c);
+  });
+  return box;
+}
+function drawIdeas(){
+  const el=$('v-ideas'); if(!ideasOpen){ el.hidden=true; return; }
+  el.hidden=false; el.innerHTML='';
+  if(awayId()){ el.innerHTML='<p class="empty">No ideas on a trip: they come from how you shop at home.</p>'; return; }
+  const L=ideaLists();
+  const head=(t,sub)=>{ const h=document.createElement('h4'); h.innerHTML=esc(t)+(sub?' <small>'+esc(sub)+'</small>':''); el.appendChild(h); };
+  if(L.due.length){ head('Due','by how often you buy them'); el.appendChild(ideaChips(L.due,'due')); }
+  if(L.often.length){ head(L.sid?'Bought before at '+store(L.sid).name:'Bought before','most often first'); el.appendChild(ideaChips(L.often,L.sid?'bought here before':'bought before')); }
+  if(!L.due.length&&!L.often.length) el.innerHTML='<p class="empty">Nothing to suggest yet: ideas come from what you’ve bought more than once.</p>';
+}
+$('v-ideas-btn').addEventListener('click',()=>{
+  ideasOpen=!ideasOpen; $('v-ideas-btn').setAttribute('aria-expanded',String(ideasOpen));
+  log('view','Ideas '+(ideasOpen?'opened':'closed')); drawIdeas(); if(!ideasOpen) quiet();
+});
 function vlog(html,cls){
   const d=document.createElement('div');
   d.className='vitem'+(cls?' '+cls:'');
@@ -4160,7 +4228,7 @@ function gotOne(base,sid,n,raw,when){
     it.done=true; it.fresh=false;
     const t=it.stores.find(isAway);
     if(t){ it.trip=t; markTrip(t,it.name); } else { markBought(it.name); if(when){ const k=norm(it.name); bought[k][bought[k].length-1]=when; } }
-    noteTick(it,sid||null);
+    if(!when) noteTick(it,sid||null);           // a repair of an old shop is not a trip happening now
   }
   log('got',it.name+': '+(how==='ticked'?'was on the list, ticked off':how==='added'?'wasn’t on the list, added as bought':'already in the cart')+' | from '+JSON.stringify(raw));
   if(n) setAisle(it,sid||it.stores[0],n,'said: '+JSON.stringify(raw));
