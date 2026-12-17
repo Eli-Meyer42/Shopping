@@ -422,8 +422,18 @@ body.compact .store-head{height:50px;}
 .vitem.note .where{display:block;margin:5px 0 0;text-align:left;}
 .vitem.note.live{border-color:var(--accent);}
 .vtip{margin:10px 0 0;text-align:center;font-size:13px;color:var(--faint);}
+.vtools{flex:none;display:flex;justify-content:center;gap:8px;}
+.vcmp{flex:none;margin-top:10px;display:flex;flex-direction:column;gap:8px;}
+.vcmp[hidden]{display:none;}
+.vcmp label{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--soft);}
+.vcmp input{flex:1;min-width:0;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;font-size:16px;background:var(--surface);color:var(--ink);}
+.cmp-out{margin:2px 0 0;font-size:14.5px;line-height:1.4;color:var(--soft);}
+.cmp-out b{color:var(--ink);}
+.vitem.cmp{background:#F3F0FA;border-color:#DDD6EE;flex-direction:column;align-items:flex-start;gap:4px;}
+.vitem.cmp .where{text-align:left;margin:0;max-width:none;font-size:14px;color:var(--soft);}
+.vitem.cmp .where b{color:var(--ink);}
 /* Ideas: things he might want, to glance at and tap, on the mic page */
-.videas-btn{flex:none;align-self:center;margin-top:10px;border:1px solid var(--line);background:var(--surface);
+.videas-btn{flex:none;margin-top:10px;border:1px solid var(--line);background:var(--surface);
   color:var(--ink);border-radius:999px;padding:7px 16px;font:inherit;font-size:14px;font-weight:600;}
 .videas-btn[aria-expanded="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink);}
 .videas{flex:none;max-height:42vh;overflow-y:auto;margin-top:10px;padding:2px 2px 4px;}
@@ -592,8 +602,16 @@ body.compact .store-head{height:52px;}
     <p class="vheard" id="v-heard"></p>
   </div>
   <div id="hunchbox"></div>
-  <button class="videas-btn" id="v-ideas-btn" aria-expanded="false">Ideas</button>
+  <div class="vtools">
+    <button class="videas-btn" id="v-ideas-btn" aria-expanded="false">Ideas</button>
+    <button class="videas-btn" id="v-cmp-btn" aria-expanded="false">Compare prices</button>
+  </div>
   <div class="videas" id="v-ideas" hidden></div>
+  <div class="vcmp" id="v-cmp" hidden>
+    <label>A <input id="cmp-a" autocomplete="off" placeholder="3.10 a pound"></label>
+    <label>B <input id="cmp-b" autocomplete="off" placeholder="5.49 for 24 oz"></label>
+    <p class="cmp-out" id="cmp-out">Type two price tags, or say “3.10 a pound versus 5.49 for 24 ounces”.</p>
+  </div>
   <div class="vlog" id="v-log"></div>
   <div class="add vtype">
     <input id="v-text" placeholder="Or type it" autocomplete="off" enterkeyhint="done" aria-label="Type an item">
@@ -799,7 +817,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 51 · 16 Dec 2026</p>
+  <p class="buildstamp">Build 52 · 17 Dec 2026</p>
 </div>
 
 <script>
@@ -808,7 +826,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=51, BUILD_KEY='shop-build-n';
+const BUILD_N=52, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -3819,6 +3837,7 @@ function voiceOpen(){
   addToParked=tab==='parked';
   $('v-log').innerHTML='';
   ideasOpen=false; $('v-ideas-btn').setAttribute('aria-expanded','false'); drawIdeas();
+  cmpOpen=false; $('v-cmp-btn').setAttribute('aria-expanded','false'); $('v-cmp').hidden=true;
   $('v-heard').textContent=''; $('v-text').value='';
   $('v-hint').textContent='Listening… say “done” when finished';
   $('voice').classList.add('on');
@@ -3885,7 +3904,7 @@ function quiet(){
     if(!voiceOn) return;
     if(noteBuf!==null){ endNote('silence'); quiet(); return; }   // close the note, keep listening
     if(document.activeElement===$('v-text')) return;             // typing, not gone quiet
-    if(ideasOpen) return;                                         // looking through Ideas, not gone quiet
+    if(ideasOpen||cmpOpen) return;                                // looking through Ideas or comparing, not gone quiet
     /* questions waiting: the mic goes off, the page stays, so they can be answered */
     if(held.length||hunchOn||hunch()){ micPause('silence'); return; }
     flash('Stopped listening — it went quiet.'); voiceClose('silence');
@@ -3949,6 +3968,89 @@ function listen(){
   catch(e){ clearTimeout(restartT); restartT=setTimeout(listen,320); }
 }
 
+/* ---------- comparing two price tags ----------
+   "3.10 a pound versus 5.49 for 24 ounces", "2 for $5 or 3.29 each",
+   "12 pack for 9.99 vs 1.99 a can". Each tag becomes a price per pound,
+   per fluid ounce or per item, and the cheaper one is named with how much
+   it saves. Tags in different kinds of unit (by weight vs by the item)
+   can't be compared, and it says so. */
+const CMP_UNITS=[
+  [/^(?:fl(?:uid)?\.? ?oz|fluid ounces?)$/,'v',1,'fl oz'],
+  [/^(?:pounds?|lbs?|lb\.)$/,'w',16,'lb'],[/^(?:ounces?|oz)$/,'w',1,'oz'],
+  [/^(?:kilos?|kilograms?|kgs?)$/,'w',35.274,'kg'],[/^(?:grams?|g)$/,'w',0.035274,'g'],
+  [/^(?:gallons?|gal)$/,'v',128,'gallon'],[/^(?:quarts?|qt)$/,'v',32,'quart'],[/^(?:pints?|pt)$/,'v',16,'pint'],
+  [/^(?:liters?|litres?|l)$/,'v',33.814,'liter'],[/^(?:ml|milliliters?|millilitres?)$/,'v',0.033814,'ml'],
+  [/^(?:each|items?|packs?|pk|cans?|rolls?|pieces?|pcs?|ct|count|bottles?|box(?:es)?|bags?|units?|jars?|cartons?)$/,'c',1,'item']];
+const CMP_NUMW={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,dozen:12,twenty:20,half:0.5};
+function cmpUnit(w){ w=String(w||'').trim().replace(/\.$/,''); for(const u of CMP_UNITS) if(u[0].test(w)) return {k:u[1],f:u[2],n:u[3]}; return null; }
+function cmpNum(w){ if(w==null) return null; w=String(w).trim(); if(/^\d*\.?\d+$/.test(w)) return parseFloat(w); return CMP_NUMW[w]!=null?CMP_NUMW[w]:null; }
+function parseTag(str){
+  let t=' '+String(str).toLowerCase()+' ';
+  t=t.replace(/(\d+)\s*cents?\b/g,(m,c)=>' '+(parseInt(c,10)/100)+' ').replace(/\$\s*/g,' ').replace(/\b(?:dollars?|bucks)\b/g,' ')
+     .replace(/\b(?:per|a|an)\b(?=\s+[a-z])/g,' per ').replace(/\//g,' per ').replace(/(\d)([a-z])/g,'$1 $2')
+     .replace(/\bfl(?:uid)?\.?\s*(?:oz|ounces?)\b/g,'floz').replace(/\s+/g,' ').trim();
+  const N='(\\d*\\.?\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|twenty|half|a|an)';
+  const U='([a-z]+\\.?)';
+  const fix=u=>u==='floz'?'fl oz':u;
+  let m, P, Q=1, u=null, uw='';
+  if((m=t.match(new RegExp('^'+N+' per '+U+'$')))){ P=cmpNum(m[1]); uw=m[2]; u=cmpUnit(fix(m[2])); }
+  else if((m=t.match(new RegExp('^'+N+' (?:for|=) '+N+'(?: '+U+')?$')))){
+    const a=cmpNum(m[1]), b=cmpNum(m[2]);
+    if(m[3]){ P=a; Q=b; uw=m[3]; u=cmpUnit(fix(m[3])); }
+    else { Q=a; P=b; u={k:'c',f:1,n:'item'}; }                     // "2 for 5": two items for $5
+  }
+  else if((m=t.match(new RegExp('^'+N+' '+U+'(?: (?:pack|bag|box|bottle|jar|can))? (?:for|at|=|is) '+N+'$')))){ Q=cmpNum(m[1]); uw=m[2]; u=cmpUnit(fix(m[2])); P=cmpNum(m[3]); }
+  else if((m=t.match(new RegExp('^'+N+'(?: each| per item)?$')))){ P=cmpNum(m[1]); u={k:'c',f:1,n:'item'}; }
+  if(u&&/^(?:oz|ounces?)$/.test(uw)) u=Object.assign({},u,{ozAmbig:true});
+  if(P==null||!Q||!u||!(P>0)) return null;
+  return {P:P,Q:Q,u:u,per:P/(Q*u.f),raw:String(str).trim()};
+}
+function compareTags(A,B){
+  if(!A||!B) return null;
+  if(A.u.k!==B.u.k){                       // "oz" next to a liquid tag means fluid ounces
+    if(A.u.ozAmbig&&B.u.k==='v'){ A.u={k:'v',f:1,n:'fl oz'}; A.per=A.P/A.Q; }
+    else if(B.u.ozAmbig&&A.u.k==='v'){ B.u={k:'v',f:1,n:'fl oz'}; B.per=B.P/B.Q; }
+    else return {err:'One is priced '+(A.u.k==='c'?'by the item':'by '+(A.u.k==='w'?'weight':'volume'))+', the other '+(B.u.k==='c'?'by the item':'by '+(B.u.k==='w'?'weight':'volume'))+', so they can\u2019t be compared.'};
+  }
+  const k=A.u.k, names=[A.u.n,B.u.n];
+  const show=k==='w'?(names.some(n=>/lb|kg/.test(n))?['lb',16]:['oz',1]):
+             k==='v'?(names.indexOf('gallon')>=0?['gallon',128]:names.some(n=>/liter/.test(n))?['liter',33.814]:['fl oz',1]):['item',1];
+  const a=A.per*show[1], b=B.per*show[1];
+  const money=x=>x<1?(x*100).toFixed(x<0.1?1:0)+'\u00a2':'$'+x.toFixed(2);
+  const lo=Math.min(a,b), hi=Math.max(a,b), pct=hi?Math.round((hi-lo)/hi*100):0;
+  const win=Math.abs(a-b)<1e-9?null:(a<b?'A':'B');
+  return {a:a,b:b,win:win,pct:pct,unit:show[0],text:(win?'<b>'+win+' is cheaper</b> \u2014 ':'<b>Same price</b> \u2014 ')+
+    'A '+money(a)+'/'+show[0]+' \u00b7 B '+money(b)+'/'+show[0]+(win?' \u00b7 saves '+pct+'% ('+money(hi-lo)+'/'+show[0]+')':'')};
+}
+const CMP_SAID=/^(?:compare\s+)?(.+?)\s+(?:vs\.?|versus|verses|or|compared (?:to|with)|against)\s+(.+)$/i;
+function compareSaid(text){
+  const m=String(text).trim().replace(/[.?!]+$/,'').match(CMP_SAID); if(!m) return null;
+  const A=parseTag(m[1]), B=parseTag(m[2]); if(!A||!B) return null;
+  return {A:A,B:B};
+}
+function compareBySaying(c,raw){
+  const r=compareTags(c.A,c.B);
+  log('compare',JSON.stringify(raw)+' → '+(r?(r.err||r.text.replace(/<[^>]+>/g,'')):'not understood'));
+  vlog('A: '+esc(c.A.raw)+' \u00b7 B: '+esc(c.B.raw)+'<span class="where">'+(r?(r.err?esc(r.err):r.text):'')+'</span>','cmp');
+  $('v-heard').textContent='';
+}
+function drawCompare(){
+  const A=parseTag($('cmp-a').value), B=parseTag($('cmp-b').value), o=$('cmp-out');
+  if(!$('cmp-a').value.trim()&&!$('cmp-b').value.trim()){ o.textContent='Type two price tags, or say \u201c3.10 a pound versus 5.49 for 24 ounces\u201d.'; return; }
+  if(!A||!B){ o.textContent=(!A&&$('cmp-a').value.trim()?'A':!B&&$('cmp-b').value.trim()?'B':'')?
+      'Can\u2019t read '+(!A&&$('cmp-a').value.trim()?'A':'B')+' yet \u2014 try \u201c3.10 a lb\u201d, \u201c5.49 for 24 oz\u201d or \u201c2 for 5\u201d.':'Now the other one.'; return; }
+  const r=compareTags(A,B); o.innerHTML=r.err?esc(r.err):r.text;
+}
+let cmpOpen=false, cmpLogT=null;
+['cmp-a','cmp-b'].forEach(id=>$(id).addEventListener('input',()=>{ drawCompare(); clearTimeout(cmpLogT);
+  cmpLogT=setTimeout(()=>{ const A=$('cmp-a').value.trim(), B=$('cmp-b').value.trim();
+    if(A&&B) log('compare','typed '+JSON.stringify(A)+' vs '+JSON.stringify(B)+' → '+$('cmp-out').textContent); },2500); }));
+$('v-cmp-btn').addEventListener('click',()=>{
+  cmpOpen=!cmpOpen; $('v-cmp-btn').setAttribute('aria-expanded',String(cmpOpen)); $('v-cmp').hidden=!cmpOpen;
+  log('view','Compare prices '+(cmpOpen?'opened':'closed'));
+  if(cmpOpen){ $('cmp-a').value=''; $('cmp-b').value=''; drawCompare(); micPause('comparing prices'); $('cmp-a').focus(); }
+  else quiet();
+});
 /* Ideas, on the mic page: what is due by his own rhythm, and what he often
    gets at the store he is in (or just often) that isn't on the list. A tap
    adds it, the same as saying it. */
@@ -4341,6 +4443,7 @@ function heard(text,typed){
     quiet(); return;
   }
 
+  { const c=compareSaid(text); if(c){ compareBySaying(c,text); quiet(); return; } }
   { const g=gotSaid(text); if(g){ gotBySaying(g); quiet(); return; } }
   { const a=aisleSaid(text); if(a){ aisleBySaying(a); quiet(); return; } }
   { const f=filingSaid(text); if(f){ fileBySaying(f); quiet(); return; } }
