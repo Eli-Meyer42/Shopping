@@ -798,7 +798,7 @@ body.compact .store-head{height:52px;}
     </div>
   </details>
 
-  <p class="buildstamp">Build 49 · 15 Dec 2026</p>
+  <p class="buildstamp">Build 50 · 16 Dec 2026</p>
 </div>
 
 <script>
@@ -807,7 +807,7 @@ body.compact .store-head{height:52px;}
    stale page out of the browser's own cache — is not allowed to save, sync or
    send anything, and goes to fetch the current version instead. On 24 Nov an
    old Build 20 page did exactly that and wiped the activity log's numbering. */
-const BUILD_N=49, BUILD_KEY='shop-build-n';
+const BUILD_N=50, BUILD_KEY='shop-build-n';
 let STALE=false;
 function checkStale(){
   try{
@@ -941,7 +941,9 @@ function classify(name,raw){                        // raw: what the built-in ru
   if(w.length>1&&EQUIP.has(w[w.length-1])) return [[P],'Other'];   // a thing, not a food
   for(const [re,st,ct] of RULES){ if(re.test(n)) return [[st],ct]; }
   let best=null,len=0;                              // longest contained known item
-  for(const key in DICT){ if(key.length>3 && key.length>len && n.includes(key)){best=DICT[key];len=key.length;} }
+  /* whole words only: "waterproof earphones" must not be filed as water */
+  const padded=' '+n+' ';
+  for(const key in DICT){ if(key.length>3 && key.length>len && (padded.includes(' '+key+' ')||padded.includes(' '+key+'s ')||padded.includes(' '+key+'es '))){best=DICT[key];len=key.length;} }
   if(best) return pair(best);
   return [[P],'Other'];
 }
@@ -1111,7 +1113,7 @@ const store=id=>stores.find(s=>s.id===id)||stores[0];
 /* Groceries is the default. Only things that read as clearly not-food-shop
    go to Errands — an unrecognised word is usually just a food I don't know. */
 const ERRAND_WORDS=['curtain','blind','lamp','chair','table','desk','shelf','shelv','rug','carpet',
-  'frame','mirror','vase','charger','cable','cord','adapter','headphone','earbud','speaker','mouse',
+  'frame','mirror','vase','charger','cable','cord','adapter','headphone','earphone','earbud','airpod','headset','batteries','speaker','mouse',
   'keyboard','monitor','laptop','tablet','printer','phone case','screen protector','tool','drill',
   'screwdriver','wrench','hammer','nail','screws','ladder','hose','tape measure','gift','present',
   'toy','puzzle','book','magazine','game','console','controller','clothes','shirt','pants','jeans',
@@ -2918,7 +2920,20 @@ function contentFixes(){
   if(!patches.fix31){ patches.fix31=1; fixUps31(); ran=true; }
   if(!patches.fix33){ patches.fix33=1; fixUps33(); ran=true; }
   if(!patches.fix45){ patches.fix45=1; fixUps45(); ran=true; }
+  if(!patches.fix50){ patches.fix50=1; fixUps50(); ran=true; }
   return ran;
+}
+function fixUps50(){
+  /* before Build 50, a word inside a word counted ("waterproof" → water → Drinks).
+     Anything filed that way that is really not groceries moves to General. */
+  const moved=[];
+  items.forEach(it=>{
+    if(it.done||it.list!=='grocery'||learned[norm(it.name)]) return;
+    const [st,ct]=classify(it.name);
+    if(whichList(st,ct,it.name)==='errand'){ it.list='errand'; it.cat=ct; it.stores=st; it.u=Date.now(); moved.push(it.name); }
+  });
+  if(moved.length){ log('tidy','moved to General (filed by a word inside a word): '+moved.join(', '));
+    setTimeout(()=>flash('Moved to General: '+moved.join(', ')+'.'),2200); }
 }
 function fixUps45(){
   /* Build 44 took "I got salsa in aisle four" as the name of a new item:
